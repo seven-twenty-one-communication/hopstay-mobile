@@ -1,0 +1,23 @@
+{
+  "name": "hopstay-mobile",
+  "private": true,
+  "engines": {
+    "node": "^24.3.0"
+  },
+  "overrides": {
+    "@expo/fingerprint": {
+      "minimatch": "11.0.9"
+    }
+  },
+  "workspaces": [
+    "apps/mobile",
+    "packages/design-tokens"
+  ],
+  "scripts": {
+    "start": "npm run start --workspace @hopstay/mobile",
+    "android": "npm run android --workspace @hopstay/mobile",
+    "ios": "npm run ios --workspace @hopstay/mobile",
+    "typecheck": "npm run typecheck --workspace @hopstay/mobile",
+    "bundle": "npm run bundle --workspace @hopstay/mobile"
+  }
+}
