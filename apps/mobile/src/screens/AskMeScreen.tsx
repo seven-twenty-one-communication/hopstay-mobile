@@ -1,290 +1,279 @@
-import React, { useRef, useState } from "react";
+import React, { useRef, useState } from 'react';
 import {
-  ActivityIndicator,
+  Image,
   KeyboardAvoidingView,
   Platform,
   Pressable,
   ScrollView,
   StyleSheet,
-  Text,
   TextInput,
+  useWindowDimensions,
   View,
-} from "react-native";
-import { MaterialIcons } from "@expo/vector-icons";
-import { askMeMobileChat, MobileAskMeCard } from "../api/phase4";
-import { formatPaiseToInr } from "../api/location";
-import { StitchReferenceImage } from "../components/StitchReferenceImage";
-import { stitchColors, stitchRadii, stitchTypography } from "../theme/stitch";
-import { useAppNavigation } from "./TabsShell";
-
-type Message =
-  | { id: number; role: "user"; text: string }
-  | { id: number; role: "assistant"; text: string; cards: MobileAskMeCard[]; questions: string[] };
-
-const promptSuggestions = [
-  "Help me plan a weekend trip",
-  "Find stays listed on Hopstay",
-  "What can I explore nearby?",
-];
+} from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { breakpoints, colors, fonts, maxWidths, radii, spacing } from '../theme/tokens';
+import { resolveImageSource } from '../data/assets';
+import { useHopstay } from '../state/HopstayContext';
+import { AskMeCard } from '../types/models';
+import { HsText } from '../components/Primitives';
 
 export function AskMeScreen() {
-  const { navigate } = useAppNavigation();
-  const [inputText, setInputText] = useState("");
-  const [messages, setMessages] = useState<Message[]>([]);
-  const [sessionId, setSessionId] = useState<string | null>(null);
-  const [sending, setSending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const nextId = useRef(0);
+  const { width } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
+  const hasRail = width >= breakpoints.rail;
+  const { askMessages, sendAskQuery, resetAskChat, pushRoute } = useHopstay();
+  const [input, setInput] = useState('');
+  const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
 
-  async function requestReply(text: string) {
-    setError(null);
-    setSending(true);
-    try {
-      const reply = await askMeMobileChat(text, sessionId);
-      setSessionId(reply.sessionId);
-      setMessages((current) => [
-        ...current,
-        {
-          id: nextId.current++,
-          role: "assistant",
-          text: reply.reply,
-          cards: reply.verifiedInventoryCards,
-          questions: [...reply.clarifyingQuestions, ...reply.followUpPrompts],
-        },
-      ]);
-    } catch (requestError) {
-      setError(requestError instanceof Error ? requestError.message : "Ask Me couldn’t respond. Try again.");
-    } finally {
-      setSending(false);
-    }
-  }
+  const handleSend = (text?: string) => {
+    const query = (text ?? input).trim();
+    if (!query) return;
+    sendAskQuery(query);
+    if (!text) setInput('');
+    setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 80);
+  };
 
-  async function sendMessage(messageText: string) {
-    const text = messageText.trim();
-    if (!text || sending) return;
-    setInputText("");
-    setMessages((current) => [...current, { id: nextId.current++, role: "user", text }]);
-    await requestReply(text);
-  }
+  const handleCardPress = (card: AskMeCard) => {
+    if (card.kind === 'STAY') pushRoute({ name: 'STAY_DETAIL', stayId: card.id });
+    else if (card.kind === 'RIDE') pushRoute({ name: 'RIDE_BOOKING', preselectedVehicleId: card.id });
+    else pushRoute({ name: 'DESTINATION', cityName: card.cityName });
+  };
 
   return (
-    <KeyboardAvoidingView style={styles.root} behavior={Platform.OS === "ios" ? "padding" : undefined}>
-      <View style={styles.header}>
-        <View style={styles.iconButton}>
-          <MaterialIcons name="auto-awesome" size={20} color={stitchColors.primaryAccessible} />
+    <View style={styles.root}>
+      {/* Calm Teal Header */}
+      <View style={[styles.header, { paddingTop: Math.max(insets.top, 10) }]}>
+        <View style={[styles.headerInner, { maxWidth: maxWidths.narrow }]}>
+          <View style={styles.iconCircle}>
+            <Ionicons name="sparkles" size={18} color={colors.inkInverse} />
+          </View>
+          <View style={{ flex: 1 }}>
+            <HsText variant="heading" color={colors.inkInverse}>
+              Ask Me
+            </HsText>
+            <HsText variant="caption" color="rgba(255,255,255,0.8)">
+              Strictly grounded in live Hopstay catalog
+            </HsText>
+          </View>
+          <Pressable
+            onPress={resetAskChat}
+            accessibilityLabel="Reset chat"
+            style={styles.resetBtn}
+            hitSlop={8}
+            testID="ask_reset_btn"
+          >
+            <Ionicons name="refresh-outline" size={18} color={colors.inkInverse} />
+          </Pressable>
         </View>
-        <View style={styles.headerTitle}>
-          <MaterialIcons name="auto-awesome" size={19} color={stitchColors.primaryAccessible} />
-          <Text style={styles.title}>Ask Me</Text>
-        </View>
-        <Pressable
-          style={styles.iconButton}
-          onPress={() => {
-            setMessages([]);
-            setSessionId(null);
-            setError(null);
-            setInputText("");
-          }}
-          accessibilityRole="button"
-          accessibilityLabel="Start a new chat"
-        >
-          <MaterialIcons name="add" size={22} color={stitchColors.onSurfaceVariant} />
-        </Pressable>
       </View>
 
-      <ScrollView
-        contentContainerStyle={styles.content}
-        keyboardShouldPersistTaps="handled"
+      <KeyboardAvoidingView
+        style={{ flex: 1 }}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        keyboardVerticalOffset={hasRail ? 0 : 10}
       >
-        <View style={styles.notice}>
-          <MaterialIcons name="info-outline" size={18} color={stitchColors.onSecondaryContainer} />
-          <Text style={styles.noticeText}>
-            Hopstay listings are shown only when verified inventory is returned. General itinerary ideas are not booking availability.
-          </Text>
-        </View>
+        <ScrollView
+          ref={scrollRef}
+          contentContainerStyle={[
+            styles.messagesWrap,
+            { paddingBottom: 16 },
+          ]}
+          keyboardShouldPersistTaps="handled"
+        >
+          <View style={{ width: '100%', maxWidth: maxWidths.narrow, gap: 14 }}>
+            {askMessages.map((msg) => (
+              <View
+                key={msg.id}
+                style={[
+                  styles.bubbleWrap,
+                  msg.role === 'user' ? styles.userAlign : styles.botAlign,
+                ]}
+              >
+                <View style={msg.role === 'user' ? styles.userBubble : styles.botBubble}>
+                  <HsText
+                    variant="body"
+                    color={msg.role === 'user' ? colors.inkInverse : colors.ink}
+                  >
+                    {msg.text}
+                  </HsText>
+                </View>
 
-        {messages.length === 0 ? (
-          <View style={styles.welcome}>
-            <View style={styles.welcomeIcon}>
-              <MaterialIcons name="auto-awesome" size={26} color={stitchColors.primaryAccessible} />
-            </View>
-            <Text style={styles.welcomeTitle}>Where would you like to go?</Text>
-            <Text style={styles.bodyText}>Ask for trip ideas or Hopstay stays and rentals.</Text>
-            <View style={styles.promptList}>
-              {promptSuggestions.map((prompt) => (
-                <Pressable
-                  key={prompt}
-                  style={styles.promptChip}
-                  onPress={() => void sendMessage(prompt)}
-                  accessibilityRole="button"
-                  accessibilityLabel={`Ask: ${prompt}`}
-                >
-                  <Text style={styles.promptText}>{prompt}</Text>
-                </Pressable>
-              ))}
-            </View>
-          </View>
-        ) : null}
+                {msg.cards && msg.cards.length > 0 ? (
+                  <View style={{ gap: 8, marginTop: 8, width: '100%' }}>
+                    {msg.cards.map((card) => (
+                      <Pressable
+                        key={`${card.kind}_${card.id}`}
+                        onPress={() => handleCardPress(card)}
+                        style={styles.resultCard}
+                      >
+                        <Image
+                          source={resolveImageSource(card.image)}
+                          style={styles.cardThumb}
+                          resizeMode="cover"
+                        />
+                        <View style={{ flex: 1, gap: 2 }}>
+                          <HsText variant="caption" color={colors.ai} style={{ fontWeight: '700' }}>
+                            {card.kind}
+                          </HsText>
+                          <HsText variant="label" numberOfLines={1}>
+                            {card.title}
+                          </HsText>
+                          <HsText variant="caption" color={colors.muted} numberOfLines={1}>
+                            {card.subtitle}
+                          </HsText>
+                          <HsText variant="monoBold" style={{ fontSize: 12 }}>
+                            {card.priceLabel}
+                          </HsText>
+                        </View>
+                        <Ionicons name="chevron-forward" size={18} color={colors.muted} />
+                      </Pressable>
+                    ))}
+                  </View>
+                ) : null}
 
-        {messages.map((message) =>
-          message.role === "user" ? (
-            <View key={message.id} style={styles.userBubble}>
-              <Text style={styles.userText}>{message.text}</Text>
-            </View>
-          ) : (
-            <View key={message.id} style={styles.replyCard}>
-              <View style={styles.replyHeading}>
-                <MaterialIcons name="auto-awesome" size={17} color={stitchColors.primaryAccessible} />
-                <Text style={styles.replyLabel}>Ask Hopstay AI</Text>
+                {msg.followUps && msg.followUps.length > 0 ? (
+                  <View style={styles.followUpWrap}>
+                    {msg.followUps.map((f) => (
+                      <Pressable
+                        key={f}
+                        onPress={() => handleSend(f)}
+                        style={styles.followUpChip}
+                      >
+                        <HsText variant="caption" color={colors.ai}>
+                          {f}
+                        </HsText>
+                      </Pressable>
+                    ))}
+                  </View>
+                ) : null}
               </View>
-              <Text style={styles.replyText}>{message.text}</Text>
-              {message.cards.map((card) => (
-                <InventoryCard
-                  key={`${message.id}-${card.id}`}
-                  card={card}
-                  onPress={() => {
-                    if (card.canonicalPath.startsWith("/stays/")) {
-                      const slug = card.canonicalPath.split("/").filter(Boolean).pop();
-                      if (slug) navigate("StayDetail", { slug });
-                    }
-                  }}
-                />
-              ))}
-              {message.questions.map((question, index) => (
-                <Pressable
-                  key={`${message.id}-prompt-${index}`}
-                  style={styles.followUp}
-                  onPress={() => setInputText(question)}
-                >
-                  <Text style={styles.promptText}>{question}</Text>
-                </Pressable>
-              ))}
-            </View>
-          )
-        )}
-
-        {sending ? (
-          <View style={styles.loadingRow}>
-            <ActivityIndicator size="small" color={stitchColors.primary} />
-            <Text style={styles.bodyText}>Checking with Hopstay...</Text>
+            ))}
           </View>
-        ) : null}
-        {error ? (
-          <View style={styles.errorCard}>
-            <Text style={styles.errorText}>{error}</Text>
+        </ScrollView>
+
+        <View
+          style={[
+            styles.composerBar,
+            { paddingBottom: hasRail ? Math.max(insets.bottom, 12) : Math.max(insets.bottom, 12) + 64 },
+          ]}
+        >
+          <View style={[styles.composerInner, { maxWidth: maxWidths.narrow }]}>
+            <TextInput
+              value={input}
+              onChangeText={setInput}
+              placeholder="Ask for a stay, scooty, car, or local spot..."
+              placeholderTextColor={colors.muted}
+              style={styles.input}
+              onSubmitEditing={() => handleSend()}
+              returnKeyType="send"
+              testID="ask_input"
+            />
             <Pressable
-              onPress={() => {
-                const lastUser = [...messages].reverse().find((message) => message.role === "user");
-                if (lastUser && !sending) void requestReply(lastUser.text);
-              }}
-              disabled={sending}
-              style={styles.retryButton}
-              accessibilityRole="button"
+              onPress={() => handleSend()}
+              style={styles.sendBtn}
+              accessibilityLabel="Send question"
+              testID="ask_send_btn"
             >
-              <Text style={styles.retryText}>Retry</Text>
+              <Ionicons name="send" size={17} color={colors.inkInverse} />
             </Pressable>
           </View>
-        ) : null}
-      </ScrollView>
-
-      <View style={styles.bottomBar}>
-        <TextInput
-          style={styles.input}
-          placeholder="Ask about your trip..."
-          placeholderTextColor={stitchColors.onSurfaceVariant}
-          value={inputText}
-          onChangeText={setInputText}
-          maxLength={400}
-          onSubmitEditing={() => void sendMessage(inputText)}
-          returnKeyType="send"
-          accessibilityLabel="Ask a question about your trip"
-        />
-        <Pressable
-          style={[styles.sendButton, (!inputText.trim() || sending) && styles.sendDisabled]}
-          onPress={() => void sendMessage(inputText)}
-          disabled={!inputText.trim() || sending}
-          accessibilityRole="button"
-          accessibilityLabel="Send question"
-          accessibilityState={{ disabled: !inputText.trim() || sending, busy: sending }}
-        >
-          {sending ? (
-            <ActivityIndicator size="small" color={stitchColors.onPrimary} />
-          ) : (
-            <MaterialIcons name="send" size={19} color={stitchColors.onPrimary} />
-          )}
-        </Pressable>
-      </View>
-    </KeyboardAvoidingView>
-  );
-}
-
-function InventoryCard({ card, onPress }: { card: MobileAskMeCard; onPress: () => void }) {
-  const isStay = card.cardType.toUpperCase().includes("STAY");
-  return (
-    <Pressable
-      style={styles.inventoryCard}
-      onPress={onPress}
-      disabled={!card.canonicalPath.startsWith("/stays/")}
-      accessibilityRole="button"
-      accessibilityLabel={`${card.title}, verified Hopstay ${isStay ? "stay" : "listing"}`}
-    >
-      <StitchReferenceImage
-        kind={isStay ? "villa" : "scooter"}
-        style={styles.inventoryImage}
-        illustrative
-      />
-      <View style={styles.inventoryCopy}>
-        <Text style={styles.inventoryTitle}>{card.title}</Text>
-        <Text style={styles.bodyText}>{card.subtitle}</Text>
-        {card.pricePaise !== null ? (
-          <Text style={styles.price}>{formatPaiseToInr(card.pricePaise)}</Text>
-        ) : null}
-        <Text style={styles.verifiedLabel}>Hopstay inventory</Text>
-      </View>
-      {card.canonicalPath.startsWith("/stays/") ? (
-        <MaterialIcons name="chevron-right" size={21} color={stitchColors.onSurfaceVariant} />
-      ) : null}
-    </Pressable>
+        </View>
+      </KeyboardAvoidingView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: stitchColors.surface },
-  header: { minHeight: 56, flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 10, borderBottomWidth: 1, borderBottomColor: stitchColors.outlineVariant, backgroundColor: stitchColors.surfaceContainerLowest },
-  iconButton: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
-  headerTitle: { flexDirection: "row", alignItems: "center", gap: 8 },
-  title: { ...stitchTypography.titleMd, color: stitchColors.onSurface },
-  content: { flexGrow: 1, padding: 16, gap: 16, paddingBottom: 24 },
-  notice: { flexDirection: "row", gap: 8, padding: 12, borderRadius: stitchRadii.default, backgroundColor: stitchColors.secondaryContainer },
-  noticeText: { flex: 1, ...stitchTypography.bodySm, color: stitchColors.onSecondaryContainer },
-  welcome: { flex: 1, alignItems: "center", justifyContent: "center", gap: 12, paddingVertical: 36 },
-  welcomeIcon: { width: 56, height: 56, alignItems: "center", justifyContent: "center", borderRadius: 28, backgroundColor: stitchColors.surfaceContainer },
-  welcomeTitle: { ...stitchTypography.headlineSm, color: stitchColors.onSurface, textAlign: "center" },
-  bodyText: { ...stitchTypography.bodySm, color: stitchColors.onSurfaceVariant },
-  promptList: { gap: 8, alignSelf: "stretch", marginTop: 10 },
-  promptChip: { minHeight: 44, justifyContent: "center", paddingHorizontal: 14, borderRadius: stitchRadii.full, borderWidth: 1, borderColor: stitchColors.outlineVariant, backgroundColor: stitchColors.surfaceContainerLowest },
-  promptText: { ...stitchTypography.labelMd, color: stitchColors.onSurface },
-  userBubble: { alignSelf: "flex-end", maxWidth: "88%", paddingHorizontal: 15, paddingVertical: 11, borderRadius: stitchRadii.default, backgroundColor: stitchColors.primary },
-  userText: { ...stitchTypography.bodyMd, color: stitchColors.onPrimary },
-  replyCard: { gap: 12, padding: 15, borderRadius: stitchRadii.md, borderWidth: 1, borderColor: stitchColors.outlineVariant, backgroundColor: stitchColors.surfaceContainerLowest },
-  replyHeading: { flexDirection: "row", alignItems: "center", gap: 7 },
-  replyLabel: { ...stitchTypography.labelMd, color: stitchColors.onSurface },
-  replyText: { ...stitchTypography.bodyMd, color: stitchColors.onSurface },
-  inventoryCard: { flexDirection: "row", alignItems: "center", gap: 10, padding: 10, borderWidth: 1, borderColor: stitchColors.outlineVariant, borderRadius: stitchRadii.default, backgroundColor: stitchColors.surfaceContainerLow },
-  inventoryIcon: { width: 46, height: 46, alignItems: "center", justifyContent: "center", borderRadius: stitchRadii.sm, backgroundColor: stitchColors.surfaceContainer },
-  inventoryImage: { width: 76, height: 64, borderRadius: stitchRadii.sm },
-  inventoryCopy: { flex: 1, gap: 3 },
-  inventoryTitle: { ...stitchTypography.titleMd, color: stitchColors.onSurface },
-  price: { ...stitchTypography.monoSm, color: stitchColors.onSurface },
-  verifiedLabel: { ...stitchTypography.labelSm, color: stitchColors.primaryAccessible },
-  followUp: { minHeight: 44, justifyContent: "center", paddingHorizontal: 12, borderRadius: stitchRadii.default, backgroundColor: stitchColors.surfaceContainer },
-  loadingRow: { flexDirection: "row", alignItems: "center", gap: 8, padding: 8 },
-  errorCard: { gap: 10, padding: 12, borderRadius: stitchRadii.default, backgroundColor: stitchColors.errorContainer },
-  errorText: { ...stitchTypography.bodySm, color: stitchColors.error },
-  retryButton: { minHeight: 44, alignSelf: "flex-start", justifyContent: "center", paddingHorizontal: 14 },
-  retryText: { ...stitchTypography.labelMd, color: stitchColors.primaryAccessible },
-  bottomBar: { minHeight: 64, flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 12, paddingVertical: 8, borderTopWidth: 1, borderTopColor: stitchColors.outlineVariant, backgroundColor: stitchColors.surfaceContainerLowest },
-  input: { flex: 1, minHeight: 46, paddingHorizontal: 15, borderRadius: stitchRadii.full, borderWidth: 1, borderColor: stitchColors.outlineVariant, color: stitchColors.onSurface, fontFamily: "HankenGrotesk-Regular", fontSize: 16 },
-  sendButton: { width: 46, height: 46, alignItems: "center", justifyContent: "center", borderRadius: 23, backgroundColor: stitchColors.primary },
-  sendDisabled: { opacity: 0.55 },
+  root: { flex: 1, backgroundColor: colors.canvas },
+  header: {
+    backgroundColor: colors.ai,
+    paddingHorizontal: spacing.lg,
+    paddingBottom: 14,
+    alignItems: 'center',
+  },
+  headerInner: { width: '100%', flexDirection: 'row', alignItems: 'center', gap: 12 },
+  iconCircle: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: 'rgba(255,255,255,0.18)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  resetBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: 'rgba(255,255,255,0.16)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  messagesWrap: { padding: spacing.lg, alignItems: 'center' },
+  bubbleWrap: { width: '100%' },
+  userAlign: { alignItems: 'flex-end' },
+  botAlign: { alignItems: 'flex-start' },
+  userBubble: {
+    maxWidth: '84%',
+    backgroundColor: colors.ai,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: 18,
+    borderBottomRightRadius: 4,
+  },
+  botBubble: {
+    maxWidth: '90%',
+    backgroundColor: colors.surface,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: 18,
+    borderBottomLeftRadius: 4,
+    borderWidth: 1,
+    borderColor: colors.borderSubtle,
+  },
+  resultCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    backgroundColor: colors.surface,
+    borderRadius: radii.lg,
+    padding: 10,
+    borderWidth: 1,
+    borderColor: colors.borderSubtle,
+  },
+  cardThumb: { width: 64, height: 64, borderRadius: radii.md, backgroundColor: colors.surfaceLow },
+  followUpWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 8 },
+  followUpChip: {
+    backgroundColor: colors.aiSoft,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: radii.pill,
+  },
+  composerBar: {
+    backgroundColor: colors.surface,
+    borderTopWidth: 1,
+    borderTopColor: colors.borderSubtle,
+    paddingHorizontal: spacing.lg,
+    paddingTop: 10,
+    alignItems: 'center',
+  },
+  composerInner: { width: '100%', flexDirection: 'row', alignItems: 'center', gap: 8 },
+  input: {
+    flex: 1,
+    minHeight: 46,
+    borderRadius: radii.pill,
+    backgroundColor: colors.surfaceLow,
+    paddingHorizontal: 16,
+    fontFamily: fonts.body,
+    fontSize: 14,
+    color: colors.ink,
+  },
+  sendBtn: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: colors.ai,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
 });

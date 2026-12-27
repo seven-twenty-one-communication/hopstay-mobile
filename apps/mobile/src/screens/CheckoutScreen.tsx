@@ -1,313 +1,457 @@
-import React, { useState } from "react";
+import React, { useState } from 'react';
 import {
-  ActivityIndicator,
+  Image,
+  KeyboardAvoidingView,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
-  Text,
   TextInput,
   View,
-} from "react-native";
-import { MaterialIcons } from "@expo/vector-icons";
-import { BookingResponse, marketplaceApi, StaySummary } from "../api/marketplace";
-import { formatPaiseToInr } from "../api/location";
-import { StitchReferenceImage } from "../components/StitchReferenceImage";
-import { stitchColors, stitchRadii, stitchSpacing, stitchTypography } from "../theme/stitch";
-import { useAppNavigation } from "./TabsShell";
+} from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { colors, fonts, maxWidths, radii, shadows, spacing } from '../theme/tokens';
+import {
+  addDaysIso,
+  calculateStayPricing,
+  diffDaysIso,
+  formatPaiseInr,
+  formatShortDate,
+} from '../data/money';
+import { resolveImageSource } from '../data/assets';
+import { useHopstay } from '../state/HopstayContext';
+import { BookingRecord } from '../types/models';
+import { HsText } from '../components/Primitives';
 
-function isValidDate(value: string): boolean {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
-  const parsed = new Date(`${value}T00:00:00.000Z`);
-  return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
-}
+export function CheckoutScreen({ stayId }: { stayId: string }) {
+  const insets = useSafeAreaInsets();
+  const {
+    allStays,
+    searchFilter,
+    goBack,
+    createStayBooking,
+    profile,
+    openAuthPrompt,
+    verifyMaskedKyc,
+    setActiveTab,
+  } = useHopstay();
 
-function todayInIndia(): string {
-  return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
-}
+  const stay = allStays.find((s) => s.id === stayId);
+  const [checkIn, setCheckIn] = useState(searchFilter.checkIn);
+  const [checkOut, setCheckOut] = useState(searchFilter.checkOut);
+  const [guests, setGuests] = useState(Math.min(searchFilter.guests, stay?.maxGuests ?? 4));
+  const [kycDigits, setKycDigits] = useState('');
+  const [confirmed, setConfirmed] = useState<BookingRecord | null>(null);
 
-export function CheckoutScreen({
-  stay,
-  checkInDate,
-  checkOutDate,
-  guestsCount,
-  accessToken,
-  onRequireAuth,
-}: {
-  stay?: StaySummary;
-  checkInDate?: string;
-  checkOutDate?: string;
-  guestsCount?: number;
-  accessToken: string | null;
-  onRequireAuth: () => void;
-}) {
-  const { goBack, selectTab } = useAppNavigation();
-  const [checkIn, setCheckIn] = useState(checkInDate ?? "");
-  const [checkOut, setCheckOut] = useState(checkOutDate ?? "");
-  const [guests, setGuests] = useState(String(guestsCount ?? 1));
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [booking, setBooking] = useState<BookingResponse | null>(null);
+  if (!stay) {
+    return (
+      <View style={[styles.root, { justifyContent: 'center', alignItems: 'center' }]}>
+        <HsText variant="heading">Stay unavailable</HsText>
+        <Pressable onPress={goBack} style={styles.primaryBtn}>
+          <HsText variant="label" color={colors.inkInverse}>Go back</HsText>
+        </Pressable>
+      </View>
+    );
+  }
 
-  async function createReservation() {
-    if (!stay) {
-      setError("Stay details are unavailable. Return to Explore and select a verified stay.");
-      return;
-    }
-    if (!accessToken) {
-      onRequireAuth();
-      return;
-    }
-    const guestCount = Number(guests);
-    if (!isValidDate(checkIn) || !isValidDate(checkOut)) {
-      setError("Enter check-in and check-out dates in YYYY-MM-DD format.");
-      return;
-    }
-    if (checkIn < todayInIndia()) {
-      setError("Check-in date cannot be in the past.");
-      return;
-    }
-    if (checkOut <= checkIn) {
-      setError("Check-out must be after check-in.");
-      return;
-    }
-    if (!Number.isInteger(guestCount) || guestCount < 1 || guestCount > stay.maxGuests) {
-      setError(`Enter between 1 and ${stay.maxGuests} guests.`);
-      return;
-    }
+  const nights = diffDaysIso(checkIn, checkOut);
+  const breakdown = calculateStayPricing(stay.nightlyPricePaise, stay.cleaningFeePaise, nights);
+  const isKycDone = profile?.kycStatus === 'VERIFIED_MASKED';
 
-    setLoading(true);
-    setError(null);
-    setBooking(null);
-    try {
-      const result = await marketplaceApi.createStayBooking(
-        {
-          propertyId: stay.id,
-          checkInDate: checkIn,
-          checkOutDate: checkOut,
-          guestsCount: guestCount,
-        },
-        accessToken
-      );
-      setBooking(result);
-    } catch {
-      setError("We couldn’t create this reservation. Please check the dates and try again.");
-    } finally {
-      setLoading(false);
+  const handleConfirm = () => {
+    if (!profile || profile.isGuest) {
+      openAuthPrompt();
+      return;
     }
+    const created = createStayBooking({
+      stay,
+      checkIn,
+      checkOut,
+      guests,
+      kycVerified: isKycDone,
+    });
+    if (created) setConfirmed(created);
+  };
+
+  if (confirmed) {
+    return (
+      <View style={[styles.root, { paddingTop: Math.max(insets.top, 20) }]}>
+        <ScrollView contentContainerStyle={styles.confirmWrap}>
+          <View style={styles.passCard}>
+            <View style={styles.betweenRow}>
+              <Ionicons name="checkmark-circle" size={26} color={colors.secondarySoft} />
+              <HsText variant="monoBold" color={colors.secondarySoft}>
+                {confirmed.bookingRef}
+              </HsText>
+            </View>
+            <HsText variant="display" color={colors.inkInverse} style={{ fontSize: 24 }}>
+              Booking confirmed
+            </HsText>
+            <HsText variant="body" color="rgba(255,255,255,0.88)">
+              {confirmed.stayTitle}
+            </HsText>
+            <HsText variant="mono" color="rgba(255,255,255,0.75)">
+              {`${formatShortDate(confirmed.checkIn)} – ${formatShortDate(confirmed.checkOut)} · ${confirmed.nights}N · ${confirmed.guests} guests`}
+            </HsText>
+            <View style={styles.passDivider} />
+            <View style={styles.betweenRow}>
+              <HsText variant="caption" color="rgba(255,255,255,0.72)">
+                Total paid (incl. GST)
+              </HsText>
+              <HsText variant="monoBold" color={colors.inkInverse} style={{ fontSize: 18 }}>
+                {formatPaiseInr(confirmed.totalAmountPaise)}
+              </HsText>
+            </View>
+          </View>
+
+          <Pressable
+            onPress={() => {
+              setActiveTab('TRIPS');
+              goBack();
+            }}
+            style={styles.primaryBtn}
+          >
+            <HsText variant="label" color={colors.inkInverse}>
+              Open my Trips
+            </HsText>
+          </Pressable>
+          <Pressable onPress={goBack} style={styles.secondaryBtn}>
+            <HsText variant="label" color={colors.ink}>
+              Return to stay
+            </HsText>
+          </Pressable>
+        </ScrollView>
+      </View>
+    );
   }
 
   return (
     <View style={styles.root}>
-      <View style={styles.header}>
-        <Pressable
-          style={styles.iconButton}
-          onPress={goBack}
-          accessibilityRole="button"
-          accessibilityLabel="Go back"
-          hitSlop={6}
-        >
-          <MaterialIcons name="arrow-back" size={21} color={stitchColors.onSurface} />
-        </Pressable>
-        <Text style={styles.headerTitle}>Review your stay</Text>
-        <View style={styles.iconButton}>
-          <MaterialIcons name="lock-outline" size={20} color={stitchColors.onSurfaceVariant} />
+      <View style={[styles.header, { paddingTop: Math.max(insets.top, 10) }]}>
+        <View style={[styles.headerInner, { maxWidth: maxWidths.narrow }]}>
+          <Pressable onPress={goBack} style={styles.backBtn} accessibilityLabel="Go back" hitSlop={8}>
+            <Ionicons name="arrow-back" size={20} color={colors.ink} />
+          </Pressable>
+          <HsText variant="heading">Confirm & pay</HsText>
         </View>
       </View>
 
-      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-        <Text style={styles.headline}>Review & request</Text>
-        {stay ? (
-          <View style={styles.summaryCard}>
-            <StitchReferenceImage kind="villa" imageUri={stay.imageUrl} style={styles.artwork} illustrative={!stay.imageUrl} />
-            <View style={styles.summaryCopy}>
-              <Text style={styles.title}>{stay.title}</Text>
-              <Text style={styles.bodyText}>{stay.locationLabel}</Text>
-              <Text style={styles.price}>{formatPaiseToInr(stay.basePricePaise)} / night</Text>
+      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
+        <ScrollView contentContainerStyle={[styles.scrollBody, { paddingBottom: 120 }]} keyboardShouldPersistTaps="handled">
+          <View style={{ width: '100%', maxWidth: maxWidths.narrow, gap: 14 }}>
+            {/* Stay summary */}
+            <View style={styles.summaryRow}>
+              <Image
+                source={resolveImageSource(stay.photos[0], (stay.coverKey as 'goa') || 'goa')}
+                style={styles.summaryImg}
+                resizeMode="cover"
+              />
+              <View style={{ flex: 1, gap: 3 }}>
+                <HsText variant="caption" color={colors.muted}>
+                  {`${stay.propertyType} · ${stay.cityName}`}
+                </HsText>
+                <HsText variant="subheading" numberOfLines={2}>
+                  {stay.title}
+                </HsText>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                  <Ionicons name="star" size={12} color={colors.ink} />
+                  <HsText variant="monoBold" style={{ fontSize: 12 }}>
+                    {stay.rating.toFixed(2)}
+                  </HsText>
+                </View>
+              </View>
+            </View>
+
+            {/* Dates & Guests */}
+            <View style={styles.card}>
+              <HsText variant="subheading" style={{ marginBottom: 12 }}>
+                Your trip
+              </HsText>
+              <View style={styles.betweenRow}>
+                <View>
+                  <HsText variant="label">Dates</HsText>
+                  <HsText variant="mono" color={colors.muted}>
+                    {`${formatShortDate(checkIn)} – ${formatShortDate(checkOut)}`}
+                  </HsText>
+                </View>
+                <View style={styles.stepper}>
+                  <Pressable onPress={() => setCheckOut(addDaysIso(checkIn, Math.max(1, nights - 1)))} style={styles.stepBtn}>
+                    <Ionicons name="remove" size={17} color={colors.ink} />
+                  </Pressable>
+                  <HsText variant="monoBold" style={{ minWidth: 32, textAlign: 'center' }}>
+                    {`${nights}N`}
+                  </HsText>
+                  <Pressable onPress={() => setCheckOut(addDaysIso(checkIn, Math.min(14, nights + 1)))} style={styles.stepBtn}>
+                    <Ionicons name="add" size={17} color={colors.ink} />
+                  </Pressable>
+                </View>
+              </View>
+              <View style={[styles.betweenRow, { marginTop: 14 }]}>
+                <HsText variant="label">Guests</HsText>
+                <View style={styles.stepper}>
+                  <Pressable onPress={() => setGuests((g) => Math.max(1, g - 1))} style={styles.stepBtn}>
+                    <Ionicons name="remove" size={17} color={colors.ink} />
+                  </Pressable>
+                  <HsText variant="monoBold" style={{ minWidth: 32, textAlign: 'center' }}>
+                    {guests}
+                  </HsText>
+                  <Pressable onPress={() => setGuests((g) => Math.min(stay.maxGuests, g + 1))} style={styles.stepBtn}>
+                    <Ionicons name="add" size={17} color={colors.ink} />
+                  </Pressable>
+                </View>
+              </View>
+              <Pressable onPress={() => setCheckIn(addDaysIso(checkIn, 1))} style={{ marginTop: 10 }}>
+                <HsText variant="caption" color={colors.primary}>
+                  Shift check-in +1 day
+                </HsText>
+              </Pressable>
+            </View>
+
+            {/* DigiLocker KYC hook (masked only — never store raw Aadhaar) */}
+            <View style={styles.card}>
+              <View style={styles.betweenRow}>
+                <View style={{ flex: 1 }}>
+                  <HsText variant="subheading">DigiLocker KYC (optional)</HsText>
+                  <HsText variant="caption" color={colors.muted}>
+                    Stores masked verification status only. Raw Aadhaar is never persisted.
+                  </HsText>
+                </View>
+                {isKycDone ? (
+                  <View style={styles.kycDonePill}>
+                    <Ionicons name="shield-checkmark" size={14} color={colors.secondarySoftInk} />
+                    <HsText variant="monoBold" color={colors.secondarySoftInk} style={{ fontSize: 11 }}>
+                      Verified
+                    </HsText>
+                  </View>
+                ) : null}
+              </View>
+              {!isKycDone ? (
+                <View style={styles.kycRow}>
+                  <TextInput
+                    value={kycDigits}
+                    onChangeText={(v) => setKycDigits(v.replace(/\D/g, '').slice(0, 4))}
+                    placeholder="Last 4 digits"
+                    placeholderTextColor={colors.muted}
+                    keyboardType="number-pad"
+                    maxLength={4}
+                    style={styles.kycInput}
+                  />
+                  <Pressable
+                    onPress={() => {
+                      if (!profile || profile.isGuest) {
+                        openAuthPrompt();
+                        return;
+                      }
+                      verifyMaskedKyc(kycDigits || '4821');
+                    }}
+                    style={styles.kycBtn}
+                  >
+                    <HsText variant="label" color={colors.inkInverse} style={{ fontSize: 12 }}>
+                      Verify masked
+                    </HsText>
+                  </Pressable>
+                </View>
+              ) : (
+                <HsText variant="mono" color={colors.secondary} style={{ marginTop: 8 }}>
+                  {`Ref: ${profile?.kycMaskedRef}`}
+                </HsText>
+              )}
+            </View>
+
+            {/* Itemized Paise Breakdown */}
+            <View style={styles.card}>
+              <HsText variant="subheading" style={{ marginBottom: 10 }}>
+                Price details (INR)
+              </HsText>
+              <View style={styles.feeRow}>
+                <HsText variant="body" color={colors.muted}>
+                  {`${formatPaiseInr(stay.nightlyPricePaise)} × ${breakdown.nights} night(s)`}
+                </HsText>
+                <HsText variant="mono">{formatPaiseInr(breakdown.baseAmountPaise)}</HsText>
+              </View>
+              <View style={styles.feeRow}>
+                <HsText variant="body" color={colors.muted}>
+                  Cleaning fee
+                </HsText>
+                <HsText variant="mono">{formatPaiseInr(breakdown.cleaningFeePaise)}</HsText>
+              </View>
+              <View style={styles.feeRow}>
+                <HsText variant="body" color={colors.muted}>
+                  Hopstay service fee (5%)
+                </HsText>
+                <HsText variant="mono">{formatPaiseInr(breakdown.serviceFeePaise)}</HsText>
+              </View>
+              <View style={styles.feeRow}>
+                <HsText variant="body" color={colors.muted}>
+                  {`GST (${breakdown.gstSlabPercent}% slab)`}
+                </HsText>
+                <HsText variant="mono">{formatPaiseInr(breakdown.gstPaise)}</HsText>
+              </View>
+              <View style={styles.divider} />
+              <View style={styles.betweenRow}>
+                <HsText variant="subheading">Total (INR)</HsText>
+                <HsText variant="monoBold" style={{ fontSize: 18 }}>
+                  {formatPaiseInr(breakdown.totalAmountPaise)}
+                </HsText>
+              </View>
             </View>
           </View>
-        ) : (
-          <View style={styles.stateCard}>
-            <Text style={styles.bodyText}>No stay selected. Go back and choose a listing from Explore.</Text>
-          </View>
-        )}
+        </ScrollView>
+      </KeyboardAvoidingView>
 
-        <View style={styles.sectionCard}>
-          <Text style={styles.sectionTitle}>Your schedule</Text>
-          <Text style={styles.label}>Check-in date</Text>
-          <TextInput
-            value={checkIn}
-            onChangeText={setCheckIn}
-            placeholder="YYYY-MM-DD"
-            placeholderTextColor={stitchColors.onSurfaceVariant}
-            style={styles.input}
-            keyboardType="numbers-and-punctuation"
-            accessibilityLabel="Check-in date in year month day format"
-          />
-          <Text style={styles.label}>Check-out date</Text>
-          <TextInput
-            value={checkOut}
-            onChangeText={setCheckOut}
-            placeholder="YYYY-MM-DD"
-            placeholderTextColor={stitchColors.onSurfaceVariant}
-            style={styles.input}
-            keyboardType="numbers-and-punctuation"
-            accessibilityLabel="Check-out date in year month day format"
-          />
-          <Text style={styles.label}>Guests (maximum {stay?.maxGuests ?? "—"})</Text>
-          <TextInput
-            value={guests}
-            onChangeText={(text) => setGuests(text.replace(/\D/g, ""))}
-            style={styles.input}
-            keyboardType="number-pad"
-            accessibilityLabel="Number of guests"
-          />
-        </View>
-
-        {booking ? (
-          <View style={styles.bookingState}>
-            <MaterialIcons
-              name={booking.status === "CONFIRMED" ? "verified" : "schedule"}
-              size={22}
-              color={booking.status === "CONFIRMED" ? "#1E7E52" : "#8A5200"}
-            />
-            <View style={styles.bookingCopy}>
-              <Text style={styles.title}>
-                {booking.status === "CONFIRMED"
-                  ? "Booking confirmed"
-                  : `Reservation status: ${booking.status.replaceAll("_", " ")}`}
-              </Text>
-              <Text style={styles.bodyText}>
-                {booking.status === "CONFIRMED"
-                  ? `Hopstay confirmed ${booking.bookingRef}.`
-                  : `Reservation ${booking.bookingRef} is not confirmed. Payment must be verified by Hopstay.`}
-              </Text>
-            </View>
+      <View style={[styles.stickyBar, shadows.pill, { paddingBottom: Math.max(insets.bottom, 14) }]}>
+        <View style={[styles.stickyInner, { maxWidth: maxWidths.narrow }]}>
+          <View>
+            <HsText variant="monoBold" style={{ fontSize: 18 }}>
+              {formatPaiseInr(breakdown.totalAmountPaise)}
+            </HsText>
+            <HsText variant="caption" color={colors.muted}>
+              All taxes included
+            </HsText>
           </View>
-        ) : (
-          <View style={styles.priceCard}>
-            <Text style={styles.sectionTitle}>Price details</Text>
-            <PriceRow label="Nightly rate" value={formatPaiseToInr(stay?.basePricePaise ?? 0)} />
-            <Text style={styles.bodyText}>
-              Taxes, fees and total are calculated by Hopstay after dates are checked.
-            </Text>
-          </View>
-        )}
-
-        {booking ? (
-          <View style={styles.priceCard}>
-            <Text style={styles.sectionTitle}>Hopstay price breakdown</Text>
-            <PriceRow label={`Stay · ${booking.nights} nights`} value={formatPaiseToInr(booking.baseAmountPaise)} />
-            <PriceRow label="Cleaning fee" value={formatPaiseToInr(booking.cleaningFeePaise)} />
-            <PriceRow label="Service fee" value={formatPaiseToInr(booking.serviceFeePaise)} />
-            <PriceRow label="GST" value={formatPaiseToInr(booking.gstPaise)} />
-            <View style={styles.totalRow}>
-              <Text style={styles.title}>Total</Text>
-              <Text style={styles.price}>{formatPaiseToInr(booking.totalAmountPaise)}</Text>
-            </View>
-          </View>
-        ) : null}
-        {booking ? (
           <Pressable
-            style={styles.tripsButton}
-            onPress={() => selectTab("trips")}
-            accessibilityRole="button"
-            accessibilityLabel="View trips"
+            onPress={handleConfirm}
+            style={styles.confirmBtn}
+            testID="checkout_confirm_btn"
           >
-            <Text style={styles.tripsButtonText}>View trips</Text>
-          </Pressable>
-        ) : null}
-
-        {error ? (
-          <View style={styles.errorCard}>
-            <Text style={styles.errorText}>{error}</Text>
-          </View>
-        ) : null}
-      </ScrollView>
-
-      {!booking ? (
-        <View style={styles.bottomBar}>
-          <View style={styles.footerCopy}>
-            <Text style={styles.price}>
-              {stay ? formatPaiseToInr(stay.basePricePaise) : "—"}
-            </Text>
-            <Text style={styles.bodyText}>per night · final total from Hopstay</Text>
-          </View>
-          <Pressable
-            onPress={() => void createReservation()}
-            disabled={loading || !stay}
-            style={[styles.primaryButton, (loading || !stay) && styles.disabledButton]}
-            accessibilityRole="button"
-            accessibilityLabel="Create reservation request"
-            accessibilityState={{ disabled: loading || !stay, busy: loading }}
-          >
-            {loading ? (
-              <ActivityIndicator color={stitchColors.onPrimary} />
-            ) : (
-              <Text style={styles.primaryButtonText}>Request reservation</Text>
-            )}
+            <HsText variant="label" color={colors.inkInverse} style={{ fontSize: 15 }}>
+              {profile && !profile.isGuest ? 'Confirm booking' : 'Sign in to book'}
+            </HsText>
           </Pressable>
         </View>
-      ) : null}
-    </View>
-  );
-}
-
-function PriceRow({ label, value }: { label: string; value: string }) {
-  return (
-    <View style={styles.priceRow}>
-      <Text style={styles.bodyText}>{label}</Text>
-      <Text style={styles.price}>{value}</Text>
+      </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: stitchColors.surface },
+  root: { flex: 1, backgroundColor: colors.canvas },
   header: {
-    minHeight: 56,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    paddingHorizontal: 12,
+    backgroundColor: colors.surface,
     borderBottomWidth: 1,
-    borderBottomColor: stitchColors.outlineVariant,
-    backgroundColor: stitchColors.surfaceContainerLowest,
+    borderBottomColor: colors.borderSubtle,
+    paddingHorizontal: spacing.lg,
+    paddingBottom: 12,
+    alignItems: 'center',
   },
-  iconButton: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
-  headerTitle: { ...stitchTypography.titleMd, color: stitchColors.onSurface },
-  content: { padding: stitchSpacing.gutterMd, gap: 16, paddingBottom: 120 },
-  headline: { ...stitchTypography.headlineLgMobile, color: stitchColors.onSurface },
-  summaryCard: {
-    flexDirection: "row",
+  headerInner: { width: '100%', flexDirection: 'row', alignItems: 'center', gap: 12 },
+  backBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: colors.surfaceLow,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  scrollBody: { padding: spacing.lg, alignItems: 'center' },
+  summaryRow: {
+    flexDirection: 'row',
     gap: 12,
+    backgroundColor: colors.surface,
     padding: 12,
+    borderRadius: radii.lg,
     borderWidth: 1,
-    borderColor: stitchColors.outlineVariant,
-    borderRadius: stitchRadii.md,
-    backgroundColor: stitchColors.surfaceContainerLowest,
+    borderColor: colors.borderSubtle,
   },
-  artwork: { width: 80, height: 80, borderRadius: stitchRadii.default, alignItems: "center", justifyContent: "center", backgroundColor: stitchColors.surfaceContainer },
-  summaryCopy: { flex: 1, justifyContent: "center", gap: 4 },
-  title: { ...stitchTypography.titleMd, color: stitchColors.onSurface },
-  bodyText: { ...stitchTypography.bodySm, color: stitchColors.onSurfaceVariant },
-  price: { ...stitchTypography.monoMd, color: stitchColors.onSurface, fontVariant: ["tabular-nums"] },
-  sectionCard: { padding: 16, gap: 10, borderWidth: 1, borderColor: stitchColors.outlineVariant, borderRadius: stitchRadii.md, backgroundColor: stitchColors.surfaceContainerLowest },
-  sectionTitle: { ...stitchTypography.headlineSm, color: stitchColors.onSurface },
-  label: { ...stitchTypography.labelMd, color: stitchColors.onSurface },
-  input: { minHeight: 48, paddingHorizontal: 14, borderRadius: stitchRadii.default, borderWidth: 1, borderColor: stitchColors.outlineVariant, backgroundColor: stitchColors.surfaceContainerLowest, color: stitchColors.onSurface, fontFamily: "HankenGrotesk-Regular", fontSize: 16 },
-  priceCard: { padding: 16, gap: 12, borderWidth: 1, borderColor: stitchColors.outlineVariant, borderRadius: stitchRadii.md, backgroundColor: stitchColors.surfaceContainerLowest },
-  priceRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 12 },
-  totalRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", borderTopWidth: 1, borderTopColor: stitchColors.outlineVariant, paddingTop: 12 },
-  bookingState: { flexDirection: "row", gap: 12, padding: 16, borderRadius: stitchRadii.md, backgroundColor: stitchColors.surfaceContainerLow },
-  bookingCopy: { flex: 1, gap: 5 },
-  stateCard: { padding: 16, borderRadius: stitchRadii.md, backgroundColor: stitchColors.surfaceContainerLow },
-  errorCard: { padding: 12, borderRadius: stitchRadii.default, backgroundColor: stitchColors.errorContainer },
-  errorText: { ...stitchTypography.bodySm, color: stitchColors.error },
-  bottomBar: { minHeight: 78, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10, paddingHorizontal: 14, paddingVertical: 12, backgroundColor: stitchColors.surfaceContainerLowest, borderTopWidth: 1, borderTopColor: stitchColors.outlineVariant },
-  footerCopy: { flex: 1, gap: 3 },
-  primaryButton: { minHeight: 48, justifyContent: "center", alignItems: "center", paddingHorizontal: 18, borderRadius: stitchRadii.full, backgroundColor: stitchColors.primary },
-  primaryButtonText: { ...stitchTypography.labelLg, color: stitchColors.onPrimary },
-  tripsButton: { minHeight: 48, alignItems: "center", justifyContent: "center", borderWidth: 1, borderColor: stitchColors.primaryAccessible, borderRadius: stitchRadii.full },
-  tripsButtonText: { ...stitchTypography.labelLg, color: stitchColors.primaryAccessible },
-  disabledButton: { opacity: 0.55 },
+  summaryImg: { width: 88, height: 76, borderRadius: radii.md, backgroundColor: colors.surfaceLow },
+  card: {
+    backgroundColor: colors.surface,
+    borderRadius: radii.lg,
+    padding: spacing.lg,
+    borderWidth: 1,
+    borderColor: colors.borderSubtle,
+  },
+  betweenRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
+  feeRow: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 6 },
+  stepper: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  stepBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: colors.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  kycDonePill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: colors.secondarySoft,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: radii.pill,
+  },
+  kycRow: { flexDirection: 'row', gap: 8, marginTop: 10 },
+  kycInput: {
+    flex: 1,
+    minHeight: 44,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: radii.md,
+    paddingHorizontal: 12,
+    fontFamily: fonts.mono,
+    fontSize: 14,
+    color: colors.ink,
+    backgroundColor: colors.canvas,
+  },
+  kycBtn: {
+    minHeight: 44,
+    paddingHorizontal: 16,
+    borderRadius: radii.md,
+    backgroundColor: colors.secondary,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  divider: { height: 1, backgroundColor: colors.borderSubtle, marginVertical: 10 },
+  stickyBar: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    backgroundColor: colors.surface,
+    borderTopWidth: 1,
+    borderTopColor: colors.borderSubtle,
+    paddingTop: 12,
+    paddingHorizontal: spacing.lg,
+    alignItems: 'center',
+  },
+  stickyInner: { width: '100%', flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  confirmBtn: {
+    minHeight: 48,
+    paddingHorizontal: 24,
+    borderRadius: radii.pill,
+    backgroundColor: colors.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  confirmWrap: { padding: spacing.lg, alignItems: 'center', gap: 14 },
+  passCard: {
+    width: '100%',
+    maxWidth: 460,
+    backgroundColor: colors.ink,
+    borderRadius: radii.xl,
+    padding: spacing.xl,
+    gap: 8,
+  },
+  passDivider: { height: 1, backgroundColor: 'rgba(255,255,255,0.16)', marginVertical: 8 },
+  primaryBtn: {
+    width: '100%',
+    maxWidth: 460,
+    minHeight: 50,
+    borderRadius: radii.pill,
+    backgroundColor: colors.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  secondaryBtn: {
+    width: '100%',
+    maxWidth: 460,
+    minHeight: 46,
+    borderRadius: radii.pill,
+    backgroundColor: colors.surfaceLow,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
 });

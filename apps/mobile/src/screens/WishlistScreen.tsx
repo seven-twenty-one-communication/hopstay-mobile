@@ -1,188 +1,135 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React from 'react';
 import {
-  ActivityIndicator,
-  FlatList,
   Pressable,
+  ScrollView,
   StyleSheet,
-  Text,
+  useWindowDimensions,
   View,
-} from "react-native";
-import { MaterialIcons } from "@expo/vector-icons";
-import { marketplaceApi, StaySummary } from "../api/marketplace";
-import { formatPaiseToInr } from "../api/location";
-import { StitchReferenceImage } from "../components/StitchReferenceImage";
-import { stitchColors, stitchRadii, stitchSpacing, stitchTypography } from "../theme/stitch";
-import { useAppNavigation } from "./TabsShell";
+} from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { breakpoints, colors, maxWidths, radii, spacing } from '../theme/tokens';
+import { useHopstay } from '../state/HopstayContext';
+import { HsText } from '../components/Primitives';
+import { StayCard } from '../components/Cards';
 
-export function WishlistScreen({
-  accessToken,
-  onRequireAuth,
-}: {
-  accessToken: string | null;
-  onRequireAuth: () => void;
-}) {
-  const { selectTab, navigate } = useAppNavigation();
-  const [stays, setStays] = useState<StaySummary[]>([]);
-  const [loading, setLoading] = useState(Boolean(accessToken));
-  const [error, setError] = useState(false);
-  const [removingId, setRemovingId] = useState<string | null>(null);
-  const [removeError, setRemoveError] = useState(false);
+export function WishlistScreen() {
+  const { width } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
+  const hasRail = width >= breakpoints.rail;
+  const {
+    profile,
+    openAuthPrompt,
+    data,
+    allStays,
+    toggleWishlist,
+    pushRoute,
+    setActiveTab,
+  } = useHopstay();
 
-  const loadWishlist = useCallback(async () => {
-    if (!accessToken) {
-      setStays([]);
-      setLoading(false);
-      setError(false);
-      return;
-    }
-    setLoading(true);
-    setError(false);
-    try {
-      const [savedIds, allStays] = await Promise.all([
-        marketplaceApi.listWishlist(accessToken),
-        marketplaceApi.listStays(),
-      ]);
-      const saved = new Set(savedIds);
-      setStays(allStays.filter((stay) => saved.has(stay.id)));
-    } catch {
-      setStays([]);
-      setError(true);
-    } finally {
-      setLoading(false);
-    }
-  }, [accessToken]);
-
-  useEffect(() => {
-    void loadWishlist();
-  }, [loadWishlist]);
-
-  async function removeStay(stayId: string) {
-    if (!accessToken) return;
-    setRemovingId(stayId);
-    setRemoveError(false);
-    try {
-      const result = await marketplaceApi.toggleWishlist(stayId, accessToken);
-      if (!result.saved) setStays((current) => current.filter((stay) => stay.id !== stayId));
-    } catch {
-      setRemoveError(true);
-    } finally {
-      setRemovingId(null);
-    }
-  }
+  const savedStays = allStays.filter((s) => data.wishlistIds.includes(s.id));
+  const contentWidth = Math.min(width - (hasRail ? 88 : 0), maxWidths.narrow);
+  const innerWidth = Math.max(260, contentWidth - spacing.lg * 2);
+  const twoCol = width >= breakpoints.twoCol;
+  const cardWidth = twoCol ? Math.floor((innerWidth - 16) / 2) : innerWidth;
 
   return (
     <View style={styles.root}>
-      <View style={styles.header}>
-        <View>
-          <Text style={styles.headline}>Your wishlist</Text>
-          <Text style={styles.bodyText}>Stays saved from Hopstay</Text>
+      <View style={[styles.header, { paddingTop: Math.max(insets.top, 10) }]}>
+        <View style={[styles.headerInner, { maxWidth: maxWidths.narrow }]}>
+          <HsText variant="display" style={{ fontSize: 26 }}>
+            Wishlist
+          </HsText>
+          <HsText variant="mono" color={colors.muted}>
+            {`${savedStays.length} saved`}
+          </HsText>
         </View>
-        <MaterialIcons name="favorite" size={23} color={stitchColors.primaryAccessible} />
       </View>
 
-      {!accessToken ? (
-        <View style={styles.state}>
-          <MaterialIcons name="favorite-border" size={38} color={stitchColors.primaryAccessible} />
-          <Text style={styles.stateTitle}>Sign in to see saved stays</Text>
-          <Text style={styles.bodyText}>Save Hopstay stays and find them here later.</Text>
-          <Pressable style={styles.primaryButton} onPress={onRequireAuth}>
-            <Text style={styles.primaryText}>Sign in</Text>
-          </Pressable>
-        </View>
-      ) : loading ? (
-        <View style={styles.state}>
-          <ActivityIndicator size="large" color={stitchColors.primary} />
-          <Text style={styles.bodyText}>Loading saved stays...</Text>
-        </View>
-      ) : error ? (
-        <View style={styles.state}>
-          <MaterialIcons name="cloud-off" size={36} color={stitchColors.error} />
-          <Text style={styles.stateTitle}>We couldn’t load your wishlist</Text>
-          <Text style={styles.bodyText}>Check your connection and try again.</Text>
-          <Pressable style={styles.primaryButton} onPress={() => void loadWishlist()}>
-            <Text style={styles.primaryText}>Retry</Text>
-          </Pressable>
-        </View>
-      ) : (
-        <>
-          {removeError ? (
-            <View style={styles.removeError}>
-              <Text style={styles.removeErrorText}>Couldn’t update your wishlist. Please try again.</Text>
+      <ScrollView
+        contentContainerStyle={[
+          styles.scrollBody,
+          { paddingBottom: hasRail ? 32 : 96 },
+        ]}
+      >
+        <View style={{ width: '100%', maxWidth: maxWidths.narrow }}>
+          {!profile || profile.isGuest ? (
+            <View style={styles.emptyCard}>
+              <Ionicons name="heart-outline" size={34} color={colors.primary} />
+              <HsText variant="heading">Sign in to save stays</HsText>
+              <HsText variant="caption" color={colors.muted} style={{ textAlign: 'center' }}>
+                Keep track of your favourite villas, havelis, and scooty-ready cabins across devices.
+              </HsText>
+              <Pressable onPress={() => openAuthPrompt()} style={styles.primaryBtn}>
+                <HsText variant="label" color={colors.inkInverse}>
+                  Sign in with +91
+                </HsText>
+              </Pressable>
             </View>
-          ) : null}
-          <FlatList
-            data={stays}
-            keyExtractor={(item) => item.id}
-            contentContainerStyle={stays.length ? styles.list : styles.emptyList}
-            renderItem={({ item }) => (
-              <View style={styles.stayCard}>
-                <Pressable
-                  style={styles.stayDetails}
-                  onPress={() => navigate("StayDetail", { slug: item.slug })}
-                  accessibilityRole="button"
-                  accessibilityLabel={`View ${item.title}, ${formatPaiseToInr(item.basePricePaise)} per night`}
-                >
-                  <StitchReferenceImage kind="villa" imageUri={item.imageUrl} style={styles.artwork} illustrative={!item.imageUrl} />
-                  <View style={styles.stayCopy}>
-                    <Text style={styles.stayTitle} numberOfLines={2}>{item.title}</Text>
-                    <Text style={styles.bodyText}>{item.locationLabel}</Text>
-                    <Text style={styles.price}>{formatPaiseToInr(item.basePricePaise)} / night</Text>
-                    {item.reviewCount > 0 ? (
-                      <Text style={styles.bodyText}>★ {item.ratingAvg.toFixed(1)} ({item.reviewCount} reviews)</Text>
-                    ) : null}
-                  </View>
-                </Pressable>
-                <Pressable
-                  style={styles.removeButton}
-                  onPress={() => void removeStay(item.id)}
-                  disabled={removingId === item.id}
-                  accessibilityRole="button"
-                  accessibilityLabel={`Remove ${item.title} from wishlist`}
-                  accessibilityState={{ disabled: removingId === item.id, busy: removingId === item.id }}
-                >
-                  {removingId === item.id ? (
-                    <ActivityIndicator size="small" color={stitchColors.primaryAccessible} />
-                  ) : (
-                    <MaterialIcons name="favorite" size={21} color={stitchColors.primaryAccessible} />
-                  )}
-                </Pressable>
-              </View>
-            )}
-            ListEmptyComponent={
-              <View style={styles.state}>
-                <MaterialIcons name="favorite-border" size={38} color={stitchColors.primaryAccessible} />
-                <Text style={styles.stateTitle}>Your wishlist is empty</Text>
-                <Text style={styles.bodyText}>Save a Hopstay stay from Explore to compare it later.</Text>
-                <Pressable style={styles.primaryButton} onPress={() => selectTab("explore")}>
-                  <Text style={styles.primaryText}>Explore stays</Text>
-                </Pressable>
-              </View>
-            }
-          />
-        </>
-      )}
+          ) : savedStays.length === 0 ? (
+            <View style={styles.emptyCard}>
+              <Ionicons name="heart-outline" size={34} color={colors.muted} />
+              <HsText variant="heading">Nothing saved yet</HsText>
+              <HsText variant="caption" color={colors.muted} style={{ textAlign: 'center' }}>
+                Tap the heart on any stay photo to add it here.
+              </HsText>
+              <Pressable onPress={() => setActiveTab('EXPLORE')} style={styles.primaryBtn}>
+                <HsText variant="label" color={colors.inkInverse}>
+                  Explore stays
+                </HsText>
+              </Pressable>
+            </View>
+          ) : (
+            <View style={{ flexDirection: twoCol ? 'row' : 'column', flexWrap: 'wrap', gap: 16 }}>
+              {savedStays.map((s) => (
+                <StayCard
+                  key={s.id}
+                  stay={s}
+                  width={cardWidth}
+                  wishlisted
+                  onPress={() => pushRoute({ name: 'STAY_DETAIL', stayId: s.id })}
+                  onToggleWishlist={() => toggleWishlist(s.id)}
+                />
+              ))}
+            </View>
+          )}
+        </View>
+      </ScrollView>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: stitchColors.surface },
-  header: { minHeight: 76, flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: stitchSpacing.gutterMd, borderBottomWidth: 1, borderBottomColor: stitchColors.outlineVariant },
-  headline: { ...stitchTypography.headlineLgMobile, color: stitchColors.onSurface },
-  bodyText: { ...stitchTypography.bodySm, color: stitchColors.onSurfaceVariant },
-  list: { padding: 16, gap: 12 },
-  emptyList: { flexGrow: 1, justifyContent: "center" },
-  state: { flex: 1, alignItems: "center", justifyContent: "center", gap: 12, padding: 28 },
-  stateTitle: { ...stitchTypography.headlineSm, color: stitchColors.onSurface, textAlign: "center" },
-  primaryButton: { minHeight: 48, justifyContent: "center", alignItems: "center", marginTop: 6, paddingHorizontal: 24, borderRadius: stitchRadii.full, backgroundColor: stitchColors.primary },
-  primaryText: { ...stitchTypography.labelLg, color: stitchColors.onPrimary },
-  stayCard: { flexDirection: "row", alignItems: "center", gap: 8, padding: 12, borderWidth: 1, borderColor: stitchColors.outlineVariant, borderRadius: stitchRadii.md, backgroundColor: stitchColors.surfaceContainerLowest },
-  stayDetails: { flex: 1, flexDirection: "row", alignItems: "center", gap: 12 },
-  artwork: { width: 82, height: 82, alignItems: "center", justifyContent: "center", borderRadius: stitchRadii.default, backgroundColor: stitchColors.surfaceContainer },
-  stayCopy: { flex: 1, gap: 4 },
-  stayTitle: { ...stitchTypography.titleMd, color: stitchColors.onSurface },
-  price: { ...stitchTypography.monoMd, color: stitchColors.onSurface },
-  removeButton: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
-  removeError: { marginHorizontal: 16, marginTop: 12, padding: 12, borderRadius: stitchRadii.default, backgroundColor: stitchColors.errorContainer },
-  removeErrorText: { ...stitchTypography.bodySm, color: stitchColors.error },
+  root: { flex: 1, backgroundColor: colors.canvas },
+  header: {
+    backgroundColor: colors.surface,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.borderSubtle,
+    paddingHorizontal: spacing.lg,
+    paddingBottom: 14,
+    alignItems: 'center',
+  },
+  headerInner: {
+    width: '100%',
+    flexDirection: 'row',
+    alignItems: 'baseline',
+    justifyContent: 'space-between',
+  },
+  scrollBody: { padding: spacing.lg, alignItems: 'center' },
+  emptyCard: {
+    backgroundColor: colors.surface,
+    borderRadius: radii.xl,
+    padding: spacing.xxl,
+    alignItems: 'center',
+    gap: 10,
+    borderWidth: 1,
+    borderColor: colors.borderSubtle,
+  },
+  primaryBtn: {
+    marginTop: 6,
+    backgroundColor: colors.primary,
+    paddingHorizontal: 22,
+    paddingVertical: 12,
+    borderRadius: radii.pill,
+  },
 });

@@ -1,23 +1,32 @@
 {
-  "name": "hopstay-mobile",
+  "name": "hopstay",
   "private": true,
+  "version": "1.0.0",
+  "type": "module",
   "engines": {
-    "node": "^24.3.0"
+    "node": ">=22.0.0"
   },
-  "overrides": {
-    "@expo/fingerprint": {
-      "minimatch": "11.0.9"
-    }
-  },
-  "workspaces": [
-    "apps/mobile",
-    "packages/design-tokens"
-  ],
   "scripts": {
-    "start": "npm run start --workspace @hopstay/mobile",
-    "android": "npm run android --workspace @hopstay/mobile",
-    "ios": "npm run ios --workspace @hopstay/mobile",
-    "typecheck": "npm run typecheck --workspace @hopstay/mobile",
-    "bundle": "npm run bundle --workspace @hopstay/mobile"
+    "dev": "vite --host 0.0.0.0 --port 3000",
+    "build": "vite build",
+    "preview": "vite preview --host 0.0.0.0 --port 3000",
+    "lint": "tsc --noEmit",
+    "typecheck": "tsc --noEmit",
+    "typecheck:mobile": "npm --prefix apps/mobile run typecheck",
+    "bundle:mobile": "npm --prefix apps/mobile run bundle"
+  },
+  "dependencies": {
+    "lucide-react": "^0.475.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.0.6",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "@vitejs/plugin-react": "^4.3.4",
+    "tailwindcss": "^4.0.6",
+    "typescript": "^5.7.2",
+    "vite": "^6.0.5"
   }
 }

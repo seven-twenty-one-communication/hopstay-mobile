@@ -1,454 +1,678 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useMemo, useState } from 'react';
 import {
-  ActivityIndicator,
   Pressable,
   ScrollView,
-  Share,
   StyleSheet,
-  Text,
+  useWindowDimensions,
   View,
-} from "react-native";
-import { MaterialIcons } from "@expo/vector-icons";
-import { AttractionItem, DestinationDetail, StaySummary, VehicleSummary } from "../api/marketplace";
-import { formatPaiseToInr } from "../api/location";
-import { marketplaceApi } from "../api/marketplace";
-import { StitchReferenceImage } from "../components/StitchReferenceImage";
-import { stitchColors, stitchRadii, stitchSpacing, stitchTypography } from "../theme/stitch";
-import { useAppNavigation } from "./TabsShell";
+} from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import {
+  breakpoints,
+  colors,
+  maxWidths,
+  radii,
+  shadows,
+  spacing,
+} from '../theme/tokens';
+import { CATEGORY_OPTIONS, CURATED_DESTINATIONS } from '../data/catalog';
+import { formatShortDate } from '../data/money';
+import { useHopstay } from '../state/HopstayContext';
+import { ExploreMode } from '../types/models';
+import { HsText } from '../components/Primitives';
+import { DestinationCard, GuideCard, StayCard, VehicleCard } from '../components/Cards';
 
-type InventoryMode = "stays" | "scooters" | "cars";
+const QUICK_AI_PROMPTS = [
+  'Stay in Goa with a scooty',
+  'Yellow-plate rides under ₹500',
+  'Heritage haveli in Jaipur',
+];
 
-export function ExploreScreen({
-  slug,
-  checkInDate,
-  checkOutDate,
-  guestsCount,
-}: {
-  slug?: string;
-  checkInDate?: string;
-  checkOutDate?: string;
-  guestsCount?: number;
-}) {
-  const { goBack, selectTab, navigate } = useAppNavigation();
-  const [detail, setDetail] = useState<DestinationDetail | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(false);
-  const [stays, setStays] = useState<StaySummary[]>([]);
-  const [vehicles, setVehicles] = useState<VehicleSummary[]>([]);
-  const [inventoryLoading, setInventoryLoading] = useState(false);
-  const [inventoryError, setInventoryError] = useState(false);
-  const [inventoryRetry, setInventoryRetry] = useState(0);
-  const [inventoryMode, setInventoryMode] = useState<InventoryMode>("stays");
+export function ExploreScreen() {
+  const { width } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
+  const {
+    allStays,
+    allVehicles,
+    allGuides,
+    exploreMode,
+    setExploreMode,
+    selectedCategory,
+    setSelectedCategory,
+    searchFilter,
+    setSearchModalOpen,
+    setActiveTab,
+    pushRoute,
+    toggleWishlist,
+    isWishlisted,
+    sendAskQuery,
+  } = useHopstay();
 
-  const loadDestination = useCallback(async () => {
-    if (!slug) {
-      setLoading(false);
-      setError(true);
-      return;
-    }
-    setLoading(true);
-    setError(false);
-    try {
-      setDetail(await marketplaceApi.getDestination(slug));
-    } catch {
-      setDetail(null);
-      setError(true);
-    } finally {
-      setLoading(false);
-    }
-  }, [slug]);
+  const [aiPreview, setAiPreview] = useState<string | null>(null);
 
-  useEffect(() => {
-    void loadDestination();
-  }, [loadDestination]);
+  const hasRail = width >= breakpoints.rail;
+  const contentMaxWidth = Math.min(width - (hasRail ? 88 : 0), maxWidths.wide);
+  const horizontalPad = spacing.lg;
+  const innerWidth = Math.max(260, contentMaxWidth - horizontalPad * 2);
+  const twoCol = width >= breakpoints.twoCol;
+  const cardWidth = twoCol ? Math.floor((innerWidth - 16) / 2) : innerWidth;
 
-  useEffect(() => {
-    let active = true;
-    if (!detail) return () => { active = false; };
-    setInventoryLoading(true);
-    setInventoryError(false);
-    Promise.all([
-      marketplaceApi.listStays(detail.destination.cityName || detail.destination.name),
-      marketplaceApi.listVehicles(undefined, detail.destination.cityName || detail.destination.name),
-    ]).then(
-      ([loadedStays, loadedVehicles]) => {
-        if (active) {
-          setStays(loadedStays);
-          setVehicles(loadedVehicles);
-        }
-      },
-      () => {
-        if (active) setInventoryError(true);
-      }
-    ).finally(() => {
-      if (active) setInventoryLoading(false);
+  const filteredStays = useMemo(() => {
+    const cityQ = searchFilter.city.trim().toLowerCase();
+    return allStays.filter((s) => {
+      if (cityQ && !s.cityName.toLowerCase().includes(cityQ)) return false;
+      if (s.maxGuests < searchFilter.guests) return false;
+      if (selectedCategory !== 'ALL' && !s.categories.includes(selectedCategory)) return false;
+      return true;
     });
-    return () => {
-      active = false;
-    };
-  }, [detail, inventoryRetry]);
+  }, [allStays, searchFilter.city, searchFilter.guests, selectedCategory]);
 
-  async function handleShare() {
-    if (!detail) return;
-    await Share.share({
-      message: `${detail.destination.name}, ${detail.destination.stateName} — ${detail.destination.tagline}`,
+  const filteredVehicles = useMemo(() => {
+    const cityQ = searchFilter.city.trim().toLowerCase();
+    return allVehicles.filter((v) => {
+      if (cityQ && !v.cityName.toLowerCase().includes(cityQ)) return false;
+      if (exploreMode === 'SCOOTIES') return v.vehicleType === 'SCOOTER' || v.vehicleType === 'BIKE';
+      if (exploreMode === 'CARS') return v.vehicleType === 'CAR';
+      return true;
     });
-  }
+  }, [allVehicles, exploreMode, searchFilter.city]);
+
+  const spots = useMemo(() => allGuides.filter((g) => g.guideType === 'SPOT'), [allGuides]);
+  const dining = useMemo(() => allGuides.filter((g) => g.guideType === 'DINING'), [allGuides]);
+  const experiences = useMemo(() => allGuides.filter((g) => g.guideType === 'EXPERIENCE'), [allGuides]);
+
+  const searchSummary = `${searchFilter.city || 'Where to?'} · ${formatShortDate(searchFilter.checkIn)}–${formatShortDate(searchFilter.checkOut)} · ${searchFilter.guests} guests`;
+
+  const chunkPairs = <T,>(items: T[]): T[][] => {
+    const out: T[][] = [];
+    for (let i = 0; i < items.length; i += 2) out.push(items.slice(i, i + 2));
+    return out;
+  };
+
+  const handleQuickPrompt = (prompt: string) => {
+    const reply = sendAskQuery(prompt);
+    setAiPreview(reply.text);
+  };
 
   return (
     <View style={styles.root}>
-      <View style={styles.header}>
-        <Pressable
-          style={styles.iconButton}
-          onPress={goBack}
-          accessibilityRole="button"
-          accessibilityLabel="Go back"
-          hitSlop={6}
-        >
-          <MaterialIcons name="arrow-back" size={21} color={stitchColors.onSurface} />
-        </Pressable>
-        <Text style={styles.headerTitle} numberOfLines={1}>
-          {detail?.destination.name ?? "Explore destination"}
-        </Text>
-        <View style={styles.headerActions}>
+      {/* Elevated white top bar */}
+      <View style={[styles.topBar, { paddingTop: Math.max(insets.top, 8) }]}>
+        <View style={[styles.topBarInner, { maxWidth: maxWidths.wide }]}>
+          <View style={styles.wordmarkRow}>
+            <View style={styles.logoDot} />
+            <HsText variant="heading" style={{ fontSize: 21 }}>
+              Hopstay
+            </HsText>
+          </View>
           <Pressable
-            style={styles.iconButton}
-            onPress={() => void handleShare()}
-            disabled={!detail}
-            accessibilityRole="button"
-            accessibilityLabel="Share destination guide"
-            hitSlop={6}
+            onPress={() => setActiveTab('ASK_ME')}
+            style={styles.askPill}
+            testID="explore_ask_me_pill"
+            accessibilityLabel="Open Ask Me assistant"
           >
-            <MaterialIcons name="share" size={19} color={stitchColors.onSurface} />
-          </Pressable>
-          <Pressable
-            style={styles.iconButton}
-            onPress={() => selectTab("askme")}
-            accessibilityRole="button"
-            accessibilityLabel="Ask Me about this destination"
-            hitSlop={6}
-          >
-            <MaterialIcons name="auto-awesome" size={19} color={stitchColors.primaryAccessible} />
+            <Ionicons name="sparkles" size={14} color={colors.inkInverse} />
+            <HsText variant="label" color={colors.inkInverse} style={{ fontSize: 12 }}>
+              Ask Me
+            </HsText>
           </Pressable>
         </View>
       </View>
 
-      {loading ? (
-        <View style={styles.fullState}>
-          <ActivityIndicator size="large" color={stitchColors.primary} />
-          <Text style={styles.bodyText}>Loading this destination guide...</Text>
-        </View>
-      ) : error || !detail ? (
-        <View style={styles.fullState}>
-          <MaterialIcons name="travel-explore" size={34} color={stitchColors.primaryAccessible} />
-          <Text style={styles.title}>We couldn’t load this destination</Text>
-          <Text style={styles.bodyText}>
-            Check your connection and try again. Only Hopstay destination records are shown.
-          </Text>
-          <Pressable style={styles.retryButton} onPress={() => void loadDestination()}>
-            <Text style={styles.retryText}>Retry</Text>
+      <ScrollView
+        contentContainerStyle={[
+          styles.scrollContent,
+          { paddingBottom: hasRail ? 32 : 96 },
+        ]}
+        showsVerticalScrollIndicator={false}
+      >
+        <View style={[styles.centeredColumn, { maxWidth: maxWidths.wide }]}>
+          {/* Floating search pill */}
+          <Pressable
+            onPress={() => setSearchModalOpen(true)}
+            style={[styles.searchPill, shadows.pill]}
+            testID="explore_search_pill"
+            accessibilityLabel="Search destination, dates, and guests"
+          >
+            <View style={{ flex: 1, paddingRight: 8 }}>
+              <HsText variant="label" numberOfLines={1}>
+                {searchFilter.city || 'Where to?'}
+              </HsText>
+              <HsText variant="caption" color={colors.muted} numberOfLines={1}>
+                {searchSummary}
+              </HsText>
+            </View>
+            <View style={styles.searchCircle}>
+              <Ionicons name="search" size={18} color={colors.inkInverse} />
+            </View>
           </Pressable>
-        </View>
-      ) : (
-        <ScrollView contentContainerStyle={styles.content}>
-          {`${detail.destination.name} ${detail.destination.slug}`.toLowerCase().includes("goa") ? (
-            <StitchReferenceImage kind="goa" imageUri={detail.destination.imageUrl} style={styles.heroArtwork} />
-          ) : (
-            <View style={styles.heroArtwork}>
-              <MaterialIcons name="landscape" size={54} color={stitchColors.primaryAccessible} />
-            </View>
-          )}
-          <View style={styles.destinationIntro}>
-            {detail.destination.bestSeason ? (
-              <View style={styles.seasonBadge}>
-                <Text style={styles.seasonText}>Best time: {detail.destination.bestSeason}</Text>
-              </View>
-            ) : null}
-            <Text style={styles.headline}>{detail.destination.name}, {detail.destination.stateName}</Text>
-            <Text style={styles.bodyText}>{detail.destination.tagline}</Text>
-          </View>
 
-          <View style={styles.destinationModes}>
+          {/* Compact Stays | Scooties | Cars mode switcher */}
+          <View style={styles.modeRow}>
             {([
-              ["stays", "Stays", "hotel"],
-              ["scooters", "Scooties", "two-wheeler"],
-              ["cars", "Cars", "directions-car"],
-            ] as const).map(([value, label, icon]) => (
-              <Pressable
-                key={value}
-                style={[styles.destinationMode, inventoryMode === value && styles.destinationModeActive]}
-                onPress={() => setInventoryMode(value)}
-                accessibilityRole="tab"
-                accessibilityState={{ selected: inventoryMode === value }}
-              >
-                <MaterialIcons
-                  name={icon}
-                  size={16}
-                  color={inventoryMode === value ? stitchColors.onPrimary : stitchColors.secondary}
-                />
-                <Text style={inventoryMode === value ? styles.destinationModeActiveText : styles.destinationModeText}>
-                  {label}
-                </Text>
-              </Pressable>
-            ))}
+              { id: 'STAYS', label: 'Stays', icon: 'home-outline' },
+              { id: 'SCOOTIES', label: 'Scooties', icon: 'bicycle-outline' },
+              { id: 'CARS', label: 'Cars', icon: 'car-outline' },
+            ] as Array<{ id: ExploreMode; label: string; icon: string }>).map((m) => {
+              const active = exploreMode === m.id;
+              return (
+                <Pressable
+                  key={m.id}
+                  onPress={() => setExploreMode(m.id)}
+                  style={[styles.modeChip, active && styles.modeChipActive]}
+                  testID={`mode_${m.id.toLowerCase()}`}
+                >
+                  <Ionicons
+                    name={m.icon as 'home-outline'}
+                    size={16}
+                    color={active ? colors.inkInverse : colors.muted}
+                  />
+                  <HsText
+                    variant="label"
+                    color={active ? colors.inkInverse : colors.ink}
+                    numberOfLines={1}
+                    style={{ fontSize: 13 }}
+                  >
+                    {m.label}
+                  </HsText>
+                </Pressable>
+              );
+            })}
           </View>
 
-          <View style={styles.aiCallout}>
-            <MaterialIcons name="auto-awesome" size={20} color={stitchColors.primaryAccessible} />
-            <View style={styles.aiCopy}>
-              <Text style={styles.title}>Plan a visit with Ask Me</Text>
-              <Text style={styles.bodyText}>
-                Ask for ideas grounded in this destination and current Hopstay inventory.
-              </Text>
-            </View>
-            <Pressable
-              style={styles.aiButton}
-              onPress={() => selectTab("askme")}
-              accessibilityRole="button"
+          {/* Horizontal Category Icon Rail */}
+          {exploreMode === 'STAYS' ? (
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.categoryRail}
             >
-              <Text style={styles.aiButtonText}>Ask Me</Text>
-            </Pressable>
-          </View>
+              {CATEGORY_OPTIONS.map((cat) => {
+                const active = selectedCategory === cat.id;
+                return (
+                  <Pressable
+                    key={cat.id}
+                    onPress={() => setSelectedCategory(cat.id)}
+                    style={[styles.categoryItem, active && styles.categoryItemActive]}
+                    testID={`cat_${cat.id.toLowerCase()}`}
+                  >
+                    <Ionicons
+                      name={cat.icon as 'apps-outline'}
+                      size={20}
+                      color={active ? colors.ink : colors.muted}
+                    />
+                    <HsText
+                      variant="caption"
+                      color={active ? colors.ink : colors.muted}
+                      numberOfLines={1}
+                      style={active ? { fontWeight: '700' } : undefined}
+                    >
+                      {cat.label}
+                    </HsText>
+                  </Pressable>
+                );
+              })}
+            </ScrollView>
+          ) : null}
 
-          <View style={styles.section}>
-            <View style={styles.sectionHeader}>
-              <Text style={styles.sectionTitle}>Places to explore</Text>
-              <Text style={styles.countText}>{detail.nearbyAttractions.length}</Text>
-            </View>
-            {detail.nearbyAttractions.length === 0 ? (
-              <View style={styles.emptyCard}>
-                <Text style={styles.title}>No published places yet</Text>
-                <Text style={styles.bodyText}>
-                  Hopstay’s verified destination records will appear here when available.
-                </Text>
-              </View>
-            ) : (
-              detail.nearbyAttractions.map((place) => (
-                <AttractionCard key={place.id} place={place} />
-              ))
-            )}
-          </View>
-
-          <View style={styles.section}>
-            <Text style={styles.sectionTitle}>
-              {inventoryMode === "stays" ? "Stays in this area" : inventoryMode === "cars" ? "Cars in this area" : "Scooties in this area"}
-            </Text>
-            {inventoryLoading ? (
-              <View style={styles.inlineState}>
-                <ActivityIndicator color={stitchColors.primary} />
-                <Text style={styles.bodyText}>Loading current listings...</Text>
-              </View>
-            ) : inventoryError ? (
-              <View style={styles.emptyCard}>
-                <Text style={styles.bodyText}>Couldn’t load current listings.</Text>
-                <Pressable style={styles.retryButton} onPress={() => setInventoryRetry((retry) => retry + 1)}>
-                  <Text style={styles.retryText}>Retry</Text>
+          {/* Dedicated Scooties / Cars Panel */}
+          {exploreMode !== 'STAYS' ? (
+            <View style={styles.sectionBlock}>
+              <View style={styles.sectionHeader}>
+                <View style={{ flex: 1 }}>
+                  <HsText variant="heading">
+                    {exploreMode === 'SCOOTIES' ? 'Scooties & bikes' : 'Self-drive cars'}
+                  </HsText>
+                  <HsText variant="caption" color={colors.muted}>
+                    Host on-site rides in green · Yellow-plate local vendors in yellow
+                  </HsText>
+                </View>
+                <Pressable
+                  onPress={() =>
+                    pushRoute({
+                      name: 'RIDE_BOOKING',
+                      initialFilter: exploreMode === 'SCOOTIES' ? 'TWO_WHEELER' : 'CAR',
+                    })
+                  }
+                >
+                  <HsText variant="label" color={colors.primary}>
+                    Book ride
+                  </HsText>
                 </Pressable>
               </View>
-            ) : (
-              <>
-                {inventoryMode === "stays" ? stays.map((stay) => (
-                  <Pressable
-                    key={stay.id}
-                    style={styles.stayCard}
-                    onPress={() => navigate("StayDetail", {
-                      slug: stay.slug,
-                      checkInDate,
-                      checkOutDate,
-                      guestsCount,
-                    })}
-                    accessibilityRole="button"
-                    accessibilityLabel={`View stay ${stay.title}`}
-                  >
-                    <StitchReferenceImage kind="villa" imageUri={stay.imageUrl} style={styles.stayImage} illustrative={!stay.imageUrl} />
-                    <View style={styles.stayCopy}>
-                      <Text style={styles.placeName} numberOfLines={1}>{stay.title}</Text>
-                      <Text style={styles.bodyText} numberOfLines={1}>{stay.locationLabel}</Text>
-                      <Text style={styles.priceText}>{formatPaiseToInr(stay.basePricePaise)} / night</Text>
+
+              {filteredVehicles.length === 0 ? (
+                <View style={styles.emptyBox}>
+                  <HsText variant="subheading">No rides match this filter</HsText>
+                  <HsText variant="caption" color={colors.muted}>
+                    Try clearing the city filter to see all Indian hubs.
+                  </HsText>
+                </View>
+              ) : twoCol ? (
+                <View style={{ gap: 20 }}>
+                  {chunkPairs(filteredVehicles).map((pair, idx) => (
+                    <View key={`vrow_${idx}`} style={styles.gridRow}>
+                      {pair.map((v) => (
+                        <VehicleCard
+                          key={v.id}
+                          vehicle={v}
+                          width={cardWidth}
+                          onPress={() =>
+                            pushRoute({
+                              name: 'RIDE_BOOKING',
+                              preselectedVehicleId: v.id,
+                              initialFilter: v.vehicleType === 'CAR' ? 'CAR' : 'TWO_WHEELER',
+                            })
+                          }
+                        />
+                      ))}
+                      {pair.length === 1 ? <View style={{ width: cardWidth }} /> : null}
                     </View>
-                  </Pressable>
-                )) : null}
-                {inventoryMode !== "stays" ? vehicles
-                  .filter((vehicle) =>
-                    inventoryMode === "cars"
-                      ? vehicle.vehicleType.toUpperCase().includes("CAR")
-                      : !vehicle.vehicleType.toUpperCase().includes("CAR")
-                  )
-                  .map((vehicle) => (
-                  <Pressable
-                    key={vehicle.id}
-                    style={styles.stayCard}
-                    onPress={() => navigate("RentalBooking", {
-                      vehicle,
-                      pickupDate: checkInDate,
-                      returnDate: checkOutDate,
-                    })}
-                    accessibilityRole="button"
-                    accessibilityLabel={`View rental ${vehicle.title}`}
-                  >
-                    <StitchReferenceImage
-                      kind={vehicle.vehicleType.toUpperCase().includes("CAR") ? "car" : "scooter"}
-                      imageUri={vehicle.imageUrl}
-                      style={styles.stayImage}
-                      illustrative={!vehicle.imageUrl}
+                  ))}
+                </View>
+              ) : (
+                <View style={{ gap: 20 }}>
+                  {filteredVehicles.map((v) => (
+                    <VehicleCard
+                      key={v.id}
+                      vehicle={v}
+                      onPress={() =>
+                        pushRoute({
+                          name: 'RIDE_BOOKING',
+                          preselectedVehicleId: v.id,
+                          initialFilter: v.vehicleType === 'CAR' ? 'CAR' : 'TWO_WHEELER',
+                        })
+                      }
                     />
-                    <View style={styles.stayCopy}>
-                      <Text style={styles.placeName} numberOfLines={1}>{vehicle.title}</Text>
-                      <Text style={styles.bodyText} numberOfLines={1}>{vehicle.pickupHubLabel}</Text>
-                      <Text style={styles.priceText}>{formatPaiseToInr(vehicle.dailyRatePaise)} / day</Text>
-                    </View>
-                  </Pressable>
-                )) : null}
-                {inventoryMode === "stays" ? !stays.length ? (
-                  <View style={styles.emptyCard}>
-                    <Text style={styles.title}>No current listings here yet</Text>
-                    <Text style={styles.bodyText}>Try Explore to see all available Hopstay listings.</Text>
-                    <Pressable style={styles.retryButton} onPress={() => selectTab("explore")}>
-                      <Text style={styles.retryText}>Explore listings</Text>
+                  ))}
+                </View>
+              )}
+            </View>
+          ) : (
+            <>
+              {/* Curated Stays Grid */}
+              <View style={styles.sectionBlock}>
+                <View style={styles.sectionHeader}>
+                  <HsText variant="heading">Curated stays</HsText>
+                  <HsText variant="mono" color={colors.muted}>
+                    {`${filteredStays.length} stays`}
+                  </HsText>
+                </View>
+
+                {filteredStays.length === 0 ? (
+                  <View style={styles.emptyBox}>
+                    <HsText variant="subheading">No stays match these filters</HsText>
+                    <HsText variant="caption" color={colors.muted}>
+                      Adjust category, guest count, or destination to explore live homes.
+                    </HsText>
+                    <Pressable
+                      onPress={() => {
+                        setSelectedCategory('ALL');
+                        setSearchModalOpen(true);
+                      }}
+                      style={styles.resetChip}
+                    >
+                      <HsText variant="label" color={colors.primary}>
+                        Adjust search
+                      </HsText>
                     </Pressable>
                   </View>
-                ) : null : !vehicles.some((vehicle) =>
-                  inventoryMode === "cars"
-                    ? vehicle.vehicleType.toUpperCase().includes("CAR")
-                    : !vehicle.vehicleType.toUpperCase().includes("CAR")
-                ) ? (
-                  <View style={styles.emptyCard}>
-                    <Text style={styles.title}>No current rentals here yet</Text>
-                    <Text style={styles.bodyText}>Approved rentals will appear when listed in this area.</Text>
+                ) : twoCol ? (
+                  <View style={{ gap: 24 }}>
+                    {chunkPairs(filteredStays).map((pair, idx) => (
+                      <View key={`srow_${idx}`} style={styles.gridRow}>
+                        {pair.map((stay) => (
+                          <StayCard
+                            key={stay.id}
+                            stay={stay}
+                            width={cardWidth}
+                            wishlisted={isWishlisted(stay.id)}
+                            onPress={() => pushRoute({ name: 'STAY_DETAIL', stayId: stay.id })}
+                            onToggleWishlist={() => toggleWishlist(stay.id)}
+                            testID={`stay_card_${stay.id}`}
+                          />
+                        ))}
+                        {pair.length === 1 ? <View style={{ width: cardWidth }} /> : null}
+                      </View>
+                    ))}
                   </View>
-                ) : null}
-              </>
-            )}
-          </View>
-        </ScrollView>
-      )}
-    </View>
-  );
-}
+                ) : (
+                  <View style={{ gap: 24 }}>
+                    {filteredStays.map((stay) => (
+                      <StayCard
+                        key={stay.id}
+                        stay={stay}
+                        width={cardWidth}
+                        wishlisted={isWishlisted(stay.id)}
+                        onPress={() => pushRoute({ name: 'STAY_DETAIL', stayId: stay.id })}
+                        onToggleWishlist={() => toggleWishlist(stay.id)}
+                        testID={`stay_card_${stay.id}`}
+                      />
+                    ))}
+                  </View>
+                )}
+              </View>
 
-function AttractionCard({ place }: { place: AttractionItem }) {
-  const isWaterfall = `${place.name} ${place.category}`.toLowerCase().includes("fall");
-  return (
-    <View style={styles.placeCard}>
-      {isWaterfall ? (
-        <StitchReferenceImage kind="waterfall" style={styles.placeArtwork} illustrative />
-      ) : (
-        <View style={styles.placeArtwork}>
-          <MaterialIcons name="place" size={28} color={stitchColors.primaryAccessible} />
+              {/* Explore Destinations Vertical Scrim Rail */}
+              <View style={styles.sectionBlock}>
+                <HsText variant="heading" style={{ marginBottom: 12 }}>
+                  Explore destinations
+                </HsText>
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={{ gap: 12 }}
+                >
+                  {CURATED_DESTINATIONS.map((dest) => (
+                    <DestinationCard
+                      key={dest.id}
+                      destination={dest}
+                      onPress={() => pushRoute({ name: 'DESTINATION', cityName: dest.cityName })}
+                    />
+                  ))}
+                </ScrollView>
+              </View>
+
+              {/* Ask Hopstay AI Calm Teal Banner */}
+              <View style={styles.aiBanner}>
+                <View style={styles.aiTopRow}>
+                  <View style={styles.aiIconBadge}>
+                    <Ionicons name="sparkles" size={18} color={colors.inkInverse} />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <HsText variant="subheading" color={colors.inkInverse}>
+                      Ask Hopstay AI
+                    </HsText>
+                    <HsText variant="caption" color="rgba(255,255,255,0.84)">
+                      Grounded strictly in live stays, yellow-plate rides & guides.
+                    </HsText>
+                  </View>
+                </View>
+
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={{ gap: 8, marginTop: 12 }}
+                >
+                  {QUICK_AI_PROMPTS.map((p) => (
+                    <Pressable
+                      key={p}
+                      onPress={() => handleQuickPrompt(p)}
+                      style={styles.aiPromptChip}
+                    >
+                      <HsText variant="caption" color={colors.inkInverse} numberOfLines={1}>
+                        {p}
+                      </HsText>
+                    </Pressable>
+                  ))}
+                </ScrollView>
+
+                {aiPreview ? (
+                  <Pressable
+                    onPress={() => setActiveTab('ASK_ME')}
+                    style={styles.aiPreviewBox}
+                  >
+                    <HsText variant="caption" color={colors.inkInverse} style={{ flex: 1 }}>
+                      {aiPreview}
+                    </HsText>
+                    <HsText variant="label" color={colors.inkInverse} style={{ textDecorationLine: 'underline' }}>
+                      Open chat
+                    </HsText>
+                  </Pressable>
+                ) : null}
+              </View>
+
+              {/* Must Visit */}
+              <View style={styles.sectionBlock}>
+                <HsText variant="heading" style={{ marginBottom: 12 }}>
+                  Must visit
+                </HsText>
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 12 }}>
+                  {spots.map((g) => (
+                    <GuideCard
+                      key={g.id}
+                      guide={g}
+                      onPress={() => pushRoute({ name: 'DESTINATION', cityName: g.cityName })}
+                    />
+                  ))}
+                </ScrollView>
+              </View>
+
+              {/* Must Try Dining */}
+              <View style={styles.sectionBlock}>
+                <HsText variant="heading" style={{ marginBottom: 12 }}>
+                  Must try dining
+                </HsText>
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 12 }}>
+                  {dining.map((g) => (
+                    <GuideCard
+                      key={g.id}
+                      guide={g}
+                      onPress={() => pushRoute({ name: 'DESTINATION', cityName: g.cityName })}
+                    />
+                  ))}
+                </ScrollView>
+              </View>
+
+              {/* Curated Experiences */}
+              <View style={styles.sectionBlock}>
+                <HsText variant="heading" style={{ marginBottom: 12 }}>
+                  Curated experiences
+                </HsText>
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 12 }}>
+                  {experiences.map((g) => (
+                    <GuideCard
+                      key={g.id}
+                      guide={g}
+                      onPress={() => pushRoute({ name: 'DESTINATION', cityName: g.cityName })}
+                    />
+                  ))}
+                </ScrollView>
+              </View>
+
+              {/* Nearby Rides */}
+              <View style={styles.sectionBlock}>
+                <View style={styles.sectionHeader}>
+                  <HsText variant="heading">Nearby rides</HsText>
+                  <Pressable onPress={() => pushRoute({ name: 'RIDE_BOOKING', initialFilter: 'ALL' })}>
+                    <HsText variant="label" color={colors.primary}>
+                      View all
+                    </HsText>
+                  </Pressable>
+                </View>
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 14 }}>
+                  {allVehicles.slice(0, 6).map((v) => (
+                    <VehicleCard
+                      key={v.id}
+                      vehicle={v}
+                      width={260}
+                      onPress={() =>
+                        pushRoute({
+                          name: 'RIDE_BOOKING',
+                          preselectedVehicleId: v.id,
+                          initialFilter: v.vehicleType === 'CAR' ? 'CAR' : 'TWO_WHEELER',
+                        })
+                      }
+                    />
+                  ))}
+                </ScrollView>
+              </View>
+            </>
+          )}
         </View>
-      )}
-      <View style={styles.placeContent}>
-        <Text style={styles.placeCategory}>{place.category}</Text>
-        <Text style={styles.placeName}>{place.name}</Text>
-        <Text style={styles.bodyText}>{place.description}</Text>
-        {place.famousFor ? (
-          <Text style={styles.placeNote}>Known for: {place.famousFor}</Text>
-        ) : null}
-        {place.entryFeePaise > 0 ? (
-          <Text style={styles.priceText}>Entry fee: {formatPaiseToInr(place.entryFeePaise)}</Text>
-        ) : null}
-      </View>
+      </ScrollView>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: stitchColors.surface },
-  header: {
-    minHeight: 56,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    paddingHorizontal: 12,
+  root: {
+    flex: 1,
+    backgroundColor: colors.canvas,
+  },
+  topBar: {
+    backgroundColor: colors.surface,
     borderBottomWidth: 1,
-    borderBottomColor: stitchColors.outlineVariant,
-    backgroundColor: stitchColors.surfaceContainerLowest,
+    borderBottomColor: colors.borderSubtle,
+    paddingHorizontal: spacing.lg,
+    paddingBottom: 10,
+    alignItems: 'center',
   },
-  iconButton: {
-    width: 44,
-    height: 44,
-    alignItems: "center",
-    justifyContent: "center",
-    borderRadius: stitchRadii.full,
-    backgroundColor: stitchColors.surfaceContainerLow,
+  topBarInner: {
+    width: '100%',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
   },
-  headerTitle: { ...stitchTypography.titleMd, color: stitchColors.onSurface, flex: 1, textAlign: "center" },
-  headerActions: { flexDirection: "row", gap: 4 },
-  content: { padding: stitchSpacing.gutterMd, gap: stitchSpacing.gutterMd, paddingBottom: 32 },
-  fullState: { flex: 1, alignItems: "center", justifyContent: "center", padding: 28, gap: 14 },
-  heroArtwork: {
-    aspectRatio: 16 / 9,
-    alignItems: "center",
-    justifyContent: "center",
-    borderRadius: stitchRadii.md,
-    backgroundColor: stitchColors.surfaceVariant,
-    position: "relative",
+  wordmarkRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
   },
-  destinationIntro: { gap: 8 },
-  seasonBadge: {
-    alignSelf: "flex-start",
-    backgroundColor: stitchColors.surfaceContainerLowest,
+  logoDot: {
+    width: 12,
+    height: 12,
+    borderRadius: 6,
+    backgroundColor: colors.primary,
+  },
+  askPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: colors.ai,
+    paddingHorizontal: 14,
+    minHeight: 38,
+    borderRadius: radii.pill,
+  },
+  scrollContent: {
+    alignItems: 'center',
+    paddingTop: spacing.md,
+  },
+  centeredColumn: {
+    width: '100%',
+    paddingHorizontal: spacing.lg,
+  },
+  searchPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: colors.surface,
+    borderRadius: radii.pill,
+    paddingLeft: 18,
+    paddingRight: 8,
+    paddingVertical: 8,
+    borderWidth: 1,
+    borderColor: colors.borderSubtle,
+    minHeight: 56,
+  },
+  searchCircle: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: colors.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  modeRow: {
+    flexDirection: 'row',
+    gap: 8,
+    marginTop: spacing.md,
+  },
+  modeChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 14,
+    minHeight: 40,
+    borderRadius: radii.pill,
+    backgroundColor: colors.surfaceLow,
+  },
+  modeChipActive: {
+    backgroundColor: colors.ink,
+  },
+  categoryRail: {
+    gap: 18,
+    paddingTop: spacing.md,
+    paddingBottom: 2,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.borderSubtle,
+  },
+  categoryItem: {
+    alignItems: 'center',
+    gap: 4,
+    paddingBottom: 10,
+    borderBottomWidth: 2,
+    borderBottomColor: 'transparent',
+    minWidth: 56,
+  },
+  categoryItemActive: {
+    borderBottomColor: colors.ink,
+  },
+  sectionBlock: {
+    marginTop: spacing.xl,
+  },
+  sectionHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 12,
+    gap: 12,
+  },
+  gridRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    gap: 16,
+  },
+  emptyBox: {
+    backgroundColor: colors.surfaceLow,
+    borderRadius: radii.lg,
+    padding: spacing.xl,
+    alignItems: 'center',
+    gap: 6,
+  },
+  resetChip: {
+    marginTop: 8,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: radii.pill,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  aiBanner: {
+    marginTop: spacing.xxl,
+    backgroundColor: colors.ai,
+    borderRadius: radii.xl,
+    padding: spacing.lg,
+  },
+  aiTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  aiIconBadge: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: 'rgba(255,255,255,0.16)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  aiPromptChip: {
+    backgroundColor: 'rgba(255,255,255,0.16)',
     paddingHorizontal: 12,
     paddingVertical: 8,
-    borderRadius: stitchRadii.full,
+    borderRadius: radii.pill,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.2)',
   },
-  seasonText: { ...stitchTypography.labelMd, color: stitchColors.onSurface },
-  headline: { ...stitchTypography.headlineLgMobile, color: stitchColors.onSurface },
-  title: { ...stitchTypography.titleMd, color: stitchColors.onSurface },
-  bodyText: { ...stitchTypography.bodyMd, color: stitchColors.onSurfaceVariant },
-  retryButton: {
-    minHeight: 48,
-    minWidth: 120,
-    alignItems: "center",
-    justifyContent: "center",
-    paddingHorizontal: 20,
-    backgroundColor: stitchColors.primary,
-    borderRadius: stitchRadii.full,
-  },
-  retryText: { ...stitchTypography.labelLg, color: stitchColors.onPrimary },
-  aiCallout: {
-    flexDirection: "row",
-    alignItems: "center",
+  aiPreviewBox: {
+    marginTop: 12,
+    padding: 12,
+    borderRadius: radii.md,
+    backgroundColor: 'rgba(0,0,0,0.2)',
+    flexDirection: 'row',
+    alignItems: 'center',
     gap: 10,
-    padding: 14,
-    backgroundColor: stitchColors.surfaceContainerLowest,
-    borderWidth: 1,
-    borderColor: stitchColors.outlineVariant,
-    borderRadius: stitchRadii.md,
   },
-  aiCopy: { flex: 1, gap: 4 },
-  aiButton: { minHeight: 44, justifyContent: "center", paddingHorizontal: 12 },
-  aiButtonText: { ...stitchTypography.labelMd, color: stitchColors.primaryAccessible },
-  destinationModes: { flexDirection: "row", gap: 8 },
-  destinationMode: { minHeight: 40, flex: 1, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 5, borderWidth: 1, borderColor: stitchColors.outlineVariant, borderRadius: stitchRadii.full, backgroundColor: stitchColors.surfaceContainerLowest },
-  destinationModeActive: { backgroundColor: stitchColors.primaryAccessible, borderColor: stitchColors.primaryAccessible },
-  destinationModeText: { ...stitchTypography.labelMd, color: stitchColors.onSurface },
-  destinationModeActiveText: { ...stitchTypography.labelMd, color: stitchColors.onPrimary },
-  section: { gap: 12 },
-  sectionHeader: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
-  sectionTitle: { ...stitchTypography.headlineSm, color: stitchColors.onSurface },
-  countText: { ...stitchTypography.monoSm, color: stitchColors.onSurfaceVariant },
-  emptyCard: { padding: 18, gap: 8, backgroundColor: stitchColors.surfaceContainerLowest, borderRadius: stitchRadii.md, borderWidth: 1, borderColor: stitchColors.outlineVariant },
-  placeCard: {
-    overflow: "hidden",
-    backgroundColor: stitchColors.surfaceContainerLowest,
-    borderWidth: 1,
-    borderColor: stitchColors.outlineVariant,
-    borderRadius: stitchRadii.md,
-  },
-  placeArtwork: {
-    aspectRatio: 4 / 3,
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: stitchColors.surfaceContainer,
-  },
-  placeContent: { padding: 14, gap: 6 },
-  placeCategory: { ...stitchTypography.labelSm, color: stitchColors.primaryAccessible, textTransform: "uppercase" },
-  placeName: { ...stitchTypography.titleMd, color: stitchColors.onSurface },
-  placeNote: { ...stitchTypography.bodySm, color: stitchColors.onSurfaceVariant },
-  priceText: { ...stitchTypography.monoMd, color: stitchColors.onSurface },
-  inlineState: { minHeight: 48, flexDirection: "row", alignItems: "center", gap: 10 },
-  stayCard: { flexDirection: "row", minHeight: 100, overflow: "hidden", borderWidth: 1, borderColor: stitchColors.outlineVariant, borderRadius: stitchRadii.md, backgroundColor: stitchColors.surfaceContainerLowest },
-  stayImage: { width: 110 },
-  stayCopy: { flex: 1, justifyContent: "center", gap: 5, padding: 12 },
 });

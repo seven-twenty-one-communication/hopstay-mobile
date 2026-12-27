@@ -1,28 +1,41 @@
 {
   "expo": {
     "name": "Hopstay",
-    "slug": "indian-hopstay",
+    "slug": "hopstay",
+    "scheme": "hopstay",
     "version": "1.0.0",
-    "scheme": "indianhopstay",
-    "orientation": "portrait",
-    "icon": "./assets/icon.png",
+    "platforms": ["ios", "android"],
+    "orientation": "default",
     "userInterfaceStyle": "light",
+    "icon": "./assets/icon.png",
+    "splash": {
+      "image": "./assets/splash-icon.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#FBF9F6"
+    },
     "ios": {
+      "supportsTablet": true,
       "bundleIdentifier": "com.hopstay.app",
-      "supportsTablet": true
+      "infoPlist": {
+        "NSPhotoLibraryUsageDescription": "Hopstay lets hosts and vehicle partners attach full-resolution photos to their listings."
+      }
     },
     "android": {
       "package": "com.hopstay.app",
       "adaptiveIcon": {
-        "backgroundColor": "#FBF9F6",
-        "foregroundImage": "./assets/android-icon-foreground.png",
-        "backgroundImage": "./assets/android-icon-background.png",
-        "monochromeImage": "./assets/android-icon-monochrome.png"
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#A6331B"
       },
-      "predictiveBackGestureEnabled": false
+      "softwareKeyboardLayoutMode": "resize"
     },
-    "web": {
-      "favicon": "./assets/favicon.png"
-    }
+    "plugins": [
+      "expo-font",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Hopstay lets hosts and vehicle partners upload full-resolution photos for stays, vehicles, and local guides."
+        }
+      ]
+    ]
   }
 }
