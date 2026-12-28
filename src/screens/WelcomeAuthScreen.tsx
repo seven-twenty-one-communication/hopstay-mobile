@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { CheckSquare, ShieldCheck, Square, X } from "lucide-react";
+import { CheckSquare, Square, X } from "lucide-react";
 import { FALLBACK_HERO_SLIDES } from "../data/assets";
 
 export function WelcomeAuthScreen({
@@ -245,11 +245,6 @@ export function WelcomeAuthScreen({
               </button>
             </form>
           )}
-        </div>
-
-        <div className="mt-4 flex items-center justify-center gap-2 rounded-[12px] bg-[#AEEECB]/70 px-4 py-3 text-center text-xs font-semibold text-[#316E52]">
-          <ShieldCheck className="h-4 w-4 shrink-0" />
-          <span>No mandatory Aadhaar or PAN KYC to browse or register.</span>
         </div>
       </div>
     </div>

@@ -131,7 +131,7 @@ export function WelcomeAuthScreen({ asModal = false, onClose }: { asModal?: bool
             <HsText variant="caption" color={colors.muted} style={{ marginBottom: 16 }}>
               {otpStep
                 ? `Sent to +91 ${phoneDigits}. Demo accepts any 4–6 digits.`
-                : 'One login for Traveller & Partner mode. No Aadhaar/PAN required to sign up.'}
+                : 'One login for Traveller & Partner mode.'}
             </HsText>
 
             {!otpStep ? (
