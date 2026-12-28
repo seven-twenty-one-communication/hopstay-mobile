@@ -113,13 +113,16 @@ export function ExploreScreen() {
   };
 
   return (
-    <div className="min-h-screen bg-[#FBF9F6] pb-24 min-[600px]:pb-12">
+    <div className="min-h-full bg-[#FBF9F6] pb-24 @min-[600px]:pb-12">
       {/* Elevated White Top Bar */}
       <header className="sticky top-0 z-30 border-b border-[#EAE2DE] bg-white/95 backdrop-blur-md">
         <div className="mx-auto flex h-14 w-full max-w-[960px] items-center justify-between gap-4 px-4">
-          <span className="font-display text-xl font-bold tracking-tight text-[#A6331B]">
-            Hopstay
-          </span>
+          <div className="flex items-center gap-2">
+            <span className="h-3 w-3 rounded-full bg-[#A6331B]" aria-hidden="true" />
+            <span className="font-display text-[21px] font-bold tracking-tight text-[#1B1C1A]">
+              Hopstay
+            </span>
+          </div>
 
           <button
             type="button"
@@ -253,7 +256,7 @@ export function ExploreScreen() {
                   </button>
                 </div>
               ) : (
-                <div className="grid grid-cols-1 gap-x-5 gap-y-7 min-[640px]:grid-cols-2">
+                <div className="grid grid-cols-1 gap-x-5 gap-y-7 @min-[640px]:grid-cols-2">
                   {filteredStays.map((stay) => (
                     <StayCard
                       key={stay.id}
@@ -429,7 +432,7 @@ export function ExploreScreen() {
                   See all
                 </button>
               </div>
-              <div className="grid grid-cols-1 gap-x-5 gap-y-7 min-[640px]:grid-cols-2">
+              <div className="grid grid-cols-1 gap-x-5 gap-y-7 @min-[640px]:grid-cols-2">
                 {allVehicles.slice(0, 4).map((vehicle) => (
                   <VehicleCard
                     key={vehicle.id}
@@ -465,7 +468,7 @@ export function ExploreScreen() {
               </span>
             </div>
 
-            <div className="grid grid-cols-1 gap-x-5 gap-y-7 min-[640px]:grid-cols-2">
+            <div className="grid grid-cols-1 gap-x-5 gap-y-7 @min-[640px]:grid-cols-2">
               {(mode === "scooties" ? filteredTwoWheelers : filteredCars).map((vehicle) => (
                 <VehicleCard
                   key={vehicle.id}

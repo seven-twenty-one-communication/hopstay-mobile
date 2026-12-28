@@ -12,6 +12,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { breakpoints, colors, fonts, maxWidths, radii, spacing } from '../theme/tokens';
 import { useHopstay } from '../state/HopstayContext';
 import { ConfirmModal, HsText } from '../components/Primitives';
+import { DigiLockerKycModal } from '../components/BookingModals';
 
 export function ProfileScreen() {
   const { width } = useWindowDimensions();
@@ -22,6 +23,8 @@ export function ProfileScreen() {
     data,
     openAuthPrompt,
     updateDisplayName,
+    verifyMaskedKyc,
+    verifyDrivingLicence,
     enterPartnerMode,
     signOut,
     deleteAccountAndReset,
@@ -29,6 +32,7 @@ export function ProfileScreen() {
 
   const [editingName, setEditingName] = useState(false);
   const [nameDraft, setNameDraft] = useState(profile?.displayName ?? '');
+  const [kycModalOpen, setKycModalOpen] = useState(false);
   const [confirmSignOut, setConfirmSignOut] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
 
@@ -158,6 +162,78 @@ export function ProfileScreen() {
             </View>
           </View>
 
+          {/* DigiLocker KYC & Driving Licence */}
+          <View style={styles.card}>
+            <View style={styles.kycHeader}>
+              <View style={styles.kycIcon}>
+                <Ionicons name="shield-checkmark" size={18} color={colors.secondary} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <HsText variant="subheading">DigiLocker KYC & DL</HsText>
+                <HsText variant="caption" color={colors.muted}>
+                  Masked verification only · zero raw Aadhaar stored
+                </HsText>
+              </View>
+              <Pressable
+                onPress={() => {
+                  if (!profile || profile.isGuest) openAuthPrompt();
+                  else setKycModalOpen(true);
+                }}
+                style={styles.verifyBtn}
+              >
+                <HsText variant="caption" color={colors.inkInverse} style={{ fontWeight: '700' }}>
+                  {profile?.kycStatus === 'VERIFIED_MASKED' && profile?.dlVerified ? 'Update' : 'Verify'}
+                </HsText>
+              </Pressable>
+            </View>
+
+            <View style={styles.kycStatusRow}>
+              <View
+                style={[
+                  styles.kycPill,
+                  profile?.kycStatus === 'VERIFIED_MASKED' ? styles.kycPillOk : styles.kycPillPending,
+                ]}
+              >
+                <Ionicons
+                  name={profile?.kycStatus === 'VERIFIED_MASKED' ? 'checkmark-circle' : 'time-outline'}
+                  size={13}
+                  color={profile?.kycStatus === 'VERIFIED_MASKED' ? colors.secondarySoftInk : colors.muted}
+                />
+                <HsText
+                  variant="mono"
+                  color={profile?.kycStatus === 'VERIFIED_MASKED' ? colors.secondarySoftInk : colors.muted}
+                  style={{ fontSize: 11 }}
+                >
+                  {profile?.kycStatus === 'VERIFIED_MASKED'
+                    ? `KYC ${profile.kycMaskedRef ?? 'Verified'}`
+                    : 'KYC Pending'}
+                </HsText>
+              </View>
+
+              <View
+                style={[
+                  styles.kycPill,
+                  profile?.dlVerified ? styles.kycPillOk : styles.kycPillPending,
+                ]}
+              >
+                <Ionicons
+                  name={profile?.dlVerified ? 'checkmark-circle' : 'car-outline'}
+                  size={13}
+                  color={profile?.dlVerified ? colors.secondarySoftInk : colors.muted}
+                />
+                <HsText
+                  variant="mono"
+                  color={profile?.dlVerified ? colors.secondarySoftInk : colors.muted}
+                  style={{ fontSize: 11 }}
+                >
+                  {profile?.dlVerified
+                    ? `DL ${profile.dlMaskedRef ?? 'Verified'} (${profile.dlClass ?? 'BOTH'})`
+                    : 'DL Not added'}
+                </HsText>
+              </View>
+            </View>
+          </View>
+
           {/* Dual Mode Switcher */}
           <View style={styles.card}>
             <HsText variant="subheading" style={{ marginBottom: 10 }}>
@@ -220,6 +296,22 @@ export function ProfileScreen() {
           </View>
         </View>
       </ScrollView>
+
+      <DigiLockerKycModal
+        visible={kycModalOpen}
+        requireDrivingLicence
+        requiredVehicleClass="BOTH"
+        initialKycVerified={profile?.kycStatus === 'VERIFIED_MASKED'}
+        initialDlVerified={Boolean(profile?.dlVerified)}
+        onComplete={(res) => {
+          verifyMaskedKyc(res.last4, res.docType, res.kycMaskedRef);
+          if (res.dlMaskedRef && res.dlClass) {
+            verifyDrivingLicence(res.dlMaskedRef, res.dlClass);
+          }
+          setKycModalOpen(false);
+        }}
+        onClose={() => setKycModalOpen(false)}
+      />
 
       <ConfirmModal
         visible={confirmSignOut}
@@ -323,6 +415,41 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.borderSubtle,
   },
+  kycHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  kycIcon: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: colors.secondarySoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  verifyBtn: {
+    backgroundColor: colors.secondary,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: radii.pill,
+  },
+  kycStatusRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    marginTop: 12,
+  },
+  kycPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: radii.pill,
+  },
+  kycPillOk: { backgroundColor: colors.secondarySoft },
+  kycPillPending: { backgroundColor: colors.surfaceLow },
   menuRow: {
     flexDirection: 'row',
     alignItems: 'center',

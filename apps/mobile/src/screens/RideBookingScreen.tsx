@@ -4,22 +4,29 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
+  TextInput,
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { colors, maxWidths, radii, shadows, spacing } from '../theme/tokens';
+import { colors, fonts, maxWidths, radii, shadows, spacing } from '../theme/tokens';
 import {
   addDaysIso,
   calculateRidePricing,
+  evaluateRidePromo,
   formatPaiseInr,
   formatShortDate,
   todayIsoDate,
 } from '../data/money';
 import { resolveImageSource } from '../data/assets';
 import { useHopstay } from '../state/HopstayContext';
-import { VehicleEnquiryRecord } from '../types/models';
+import { DlClass, PaymentMethod, VehicleEnquiryRecord } from '../types/models';
 import { HsText, YellowPlateBadge } from '../components/Primitives';
+import {
+  DigiLockerKycModal,
+  PaymentModal,
+  TaxInvoiceModal,
+} from '../components/BookingModals';
 
 export function RideBookingScreen({
   stayId,
@@ -35,6 +42,8 @@ export function RideBookingScreen({
     allVehicles,
     goBack,
     createVehicleBooking,
+    verifyMaskedKyc,
+    verifyDrivingLicence,
     setActiveTab,
     profile,
     openAuthPrompt,
@@ -44,6 +53,12 @@ export function RideBookingScreen({
   const [selectedId, setSelectedId] = useState<string | undefined>(preselectedVehicleId);
   const [pickupDate, setPickupDate] = useState(addDaysIso(todayIsoDate(), 1));
   const [days, setDays] = useState(2);
+  const [promoInput, setPromoInput] = useState('');
+  const [appliedPromoCode, setAppliedPromoCode] = useState<string | null>(null);
+  const [promoFeedback, setPromoFeedback] = useState<{ ok: boolean; text: string } | null>(null);
+  const [showKycModal, setShowKycModal] = useState(false);
+  const [showPayModal, setShowPayModal] = useState(false);
+  const [showInvoice, setShowInvoice] = useState(false);
   const [bookedPass, setBookedPass] = useState<VehicleEnquiryRecord | null>(null);
 
   const visibleVehicles = useMemo(() => {
@@ -64,6 +79,37 @@ export function RideBookingScreen({
     : null;
 
   const dateChoices = [0, 1, 2, 3, 5, 7].map((off) => addDaysIso(todayIsoDate(), off));
+  const requiredClass: DlClass = selectedVehicle?.vehicleType === 'CAR' ? 'LMV' : 'MCWG';
+  const kycVerified = profile?.kycStatus === 'VERIFIED_MASKED';
+  const dlMatched =
+    Boolean(profile?.dlVerified) &&
+    (profile?.dlClass === 'BOTH' || profile?.dlClass === requiredClass);
+
+  const activePromo =
+    appliedPromoCode && pricing ? evaluateRidePromo(appliedPromoCode, pricing.rentalAmountPaise) : null;
+  const discountPaise = activePromo?.valid ? activePromo.discountPaise : 0;
+  const payablePaise = pricing
+    ? Math.max(0, pricing.rentalAmountPaise - discountPaise) + pricing.securityDepositPaise
+    : 0;
+
+  const handleApplyPromo = (raw?: string) => {
+    if (!pricing) return;
+    const code = (raw ?? promoInput).trim().toUpperCase();
+    if (!code) {
+      setAppliedPromoCode(null);
+      setPromoFeedback(null);
+      return;
+    }
+    const res = evaluateRidePromo(code, pricing.rentalAmountPaise);
+    if (res.valid && res.code) {
+      setPromoInput(res.code);
+      setAppliedPromoCode(res.code);
+      setPromoFeedback({ ok: true, text: res.message });
+    } else {
+      setAppliedPromoCode(null);
+      setPromoFeedback({ ok: false, text: res.message });
+    }
+  };
 
   const handleBookRide = () => {
     if (!selectedVehicle) return;
@@ -71,10 +117,23 @@ export function RideBookingScreen({
       openAuthPrompt();
       return;
     }
+    if (!kycVerified || !dlMatched) {
+      setShowKycModal(true);
+      return;
+    }
+    setShowPayModal(true);
+  };
+
+  const handlePaid = (method: PaymentMethod) => {
+    if (!selectedVehicle) return;
+    setShowPayModal(false);
     const created = createVehicleBooking({
       vehicle: selectedVehicle,
       pickupDate,
       days,
+      promoCode: activePromo?.valid ? activePromo.code : null,
+      discountPaise,
+      paymentMethod: method,
     });
     if (created) setBookedPass(created);
   };
@@ -91,7 +150,7 @@ export function RideBookingScreen({
               </HsText>
             </View>
             <HsText variant="display" color={colors.inkInverse} style={{ fontSize: 24 }}>
-              Ride requested!
+              Ride confirmed!
             </HsText>
             <HsText variant="body" color="rgba(255,255,255,0.82)">
               {bookedPass.vehicleTitle}
@@ -99,6 +158,11 @@ export function RideBookingScreen({
             <HsText variant="caption" color="rgba(255,255,255,0.7)">
               {`${formatShortDate(bookedPass.pickupDate)} → ${formatShortDate(bookedPass.returnDate)} (${bookedPass.days} days) · ${bookedPass.pickupHubLabel}`}
             </HsText>
+            {bookedPass.dlMaskedRef ? (
+              <HsText variant="mono" color={colors.secondarySoft} style={{ fontSize: 11 }}>
+                {`DL verified · ${bookedPass.dlMaskedRef}`}
+              </HsText>
+            ) : null}
             <View style={styles.otpPassBox}>
               <HsText variant="caption" color={colors.plateInk}>
                 Ride Handover OTP (show at pickup)
@@ -109,14 +173,19 @@ export function RideBookingScreen({
             </View>
             <View style={styles.passTotalRow}>
               <HsText variant="caption" color="rgba(255,255,255,0.72)">
-                Estimated rental
+                Paid (rental + deposit)
               </HsText>
               <HsText variant="monoBold" color={colors.inkInverse} style={{ fontSize: 18 }}>
-                {formatPaiseInr(bookedPass.totalAmountPaise)}
+                {formatPaiseInr(bookedPass.totalAmountPaise + bookedPass.securityDepositPaise)}
               </HsText>
             </View>
           </View>
 
+          <Pressable onPress={() => setShowInvoice(true)} style={styles.secondaryBtn}>
+            <HsText variant="label" color={colors.ink}>
+              View Tax Invoice
+            </HsText>
+          </Pressable>
           <Pressable
             onPress={() => {
               setActiveTab('TRIPS');
@@ -134,6 +203,12 @@ export function RideBookingScreen({
             </HsText>
           </Pressable>
         </ScrollView>
+
+        <TaxInvoiceModal
+          visible={showInvoice}
+          rideBooking={bookedPass}
+          onClose={() => setShowInvoice(false)}
+        />
       </View>
     );
   }
@@ -268,6 +343,95 @@ export function RideBookingScreen({
             </View>
           </View>
 
+          {/* Mandatory DigiLocker + Driving Licence Gate */}
+          <View style={styles.card}>
+            <View style={styles.betweenRow}>
+              <View style={{ flex: 1 }}>
+                <HsText variant="subheading">
+                  {`DigiLocker KYC & ${requiredClass === 'LMV' ? '4-Wheeler' : '2-Wheeler'} DL`}
+                </HsText>
+                <HsText variant="caption" color={colors.muted}>
+                  Mandatory for Indian commercial rental vehicles · masked only.
+                </HsText>
+              </View>
+              <Pressable
+                onPress={() => (profile && !profile.isGuest ? setShowKycModal(true) : openAuthPrompt())}
+                style={{
+                  paddingHorizontal: 14,
+                  minHeight: 38,
+                  borderRadius: radii.pill,
+                  backgroundColor: kycVerified && dlMatched ? colors.secondary : colors.ink,
+                  justifyContent: 'center',
+                }}
+              >
+                <HsText variant="label" color={colors.inkInverse} style={{ fontSize: 12 }}>
+                  {kycVerified && dlMatched ? 'Verified' : 'Verify'}
+                </HsText>
+              </Pressable>
+            </View>
+          </View>
+
+          {/* Promo code */}
+          <View style={styles.card}>
+            <HsText variant="subheading" style={{ marginBottom: 8 }}>
+              Promo code
+            </HsText>
+            <View style={{ flexDirection: 'row', gap: 8 }}>
+              <TextInput
+                value={promoInput}
+                onChangeText={(v) => setPromoInput(v.toUpperCase())}
+                placeholder="RIDE10"
+                placeholderTextColor={colors.muted}
+                autoCapitalize="characters"
+                style={{
+                  flex: 1,
+                  minHeight: 42,
+                  borderWidth: 1,
+                  borderColor: colors.border,
+                  borderRadius: radii.md,
+                  paddingHorizontal: 12,
+                  fontFamily: fonts.mono,
+                  color: colors.ink,
+                  backgroundColor: colors.canvas,
+                }}
+              />
+              <Pressable
+                onPress={() => handleApplyPromo()}
+                style={{
+                  minHeight: 42,
+                  paddingHorizontal: 16,
+                  borderRadius: radii.md,
+                  backgroundColor: colors.ink,
+                  justifyContent: 'center',
+                }}
+              >
+                <HsText variant="label" color={colors.inkInverse} style={{ fontSize: 12 }}>
+                  Apply
+                </HsText>
+              </Pressable>
+            </View>
+            <Pressable
+              onPress={() => handleApplyPromo('RIDE10')}
+              style={{
+                alignSelf: 'flex-start',
+                marginTop: 8,
+                paddingHorizontal: 10,
+                paddingVertical: 5,
+                borderRadius: radii.pill,
+                backgroundColor: activePromo?.code === 'RIDE10' ? colors.secondarySoft : colors.surfaceLow,
+              }}
+            >
+              <HsText variant="monoBold" color={activePromo?.code === 'RIDE10' ? colors.secondarySoftInk : colors.muted} style={{ fontSize: 11 }}>
+                RIDE10 · 10% off (max ₹300)
+              </HsText>
+            </Pressable>
+            {promoFeedback ? (
+              <HsText variant="caption" color={promoFeedback.ok ? colors.secondary : colors.error} style={{ marginTop: 6 }}>
+                {promoFeedback.text}
+              </HsText>
+            ) : null}
+          </View>
+
           {/* Live paise breakdown */}
           {selectedVehicle && pricing ? (
             <View style={styles.card}>
@@ -280,6 +444,16 @@ export function RideBookingScreen({
                 </HsText>
                 <HsText variant="mono">{formatPaiseInr(pricing.rentalAmountPaise)}</HsText>
               </View>
+              {discountPaise > 0 ? (
+                <View style={[styles.betweenRow, { marginTop: 6 }]}>
+                  <HsText variant="body" color={colors.secondary}>
+                    {`Promo (${activePromo?.code})`}
+                  </HsText>
+                  <HsText variant="mono" color={colors.secondary}>
+                    {`-${formatPaiseInr(discountPaise)}`}
+                  </HsText>
+                </View>
+              ) : null}
               <View style={[styles.betweenRow, { marginTop: 6 }]}>
                 <HsText variant="body" color={colors.muted}>
                   Refundable security deposit
@@ -288,9 +462,9 @@ export function RideBookingScreen({
               </View>
               <View style={styles.divider} />
               <View style={styles.betweenRow}>
-                <HsText variant="subheading">Payable rental total</HsText>
+                <HsText variant="subheading">Total payable</HsText>
                 <HsText variant="monoBold" style={{ fontSize: 17 }}>
-                  {formatPaiseInr(pricing.totalAmountPaise)}
+                  {formatPaiseInr(payablePaise)}
                 </HsText>
               </View>
               <HsText variant="caption" color={colors.muted} style={{ marginTop: 8 }}>
@@ -307,10 +481,10 @@ export function RideBookingScreen({
           <View style={[styles.stickyInner, { maxWidth: maxWidths.narrow }]}>
             <View>
               <HsText variant="monoBold" style={{ fontSize: 17 }}>
-                {formatPaiseInr(pricing.totalAmountPaise)}
+                {formatPaiseInr(payablePaise)}
               </HsText>
               <HsText variant="caption" color={colors.muted}>
-                {`+ ${formatPaiseInr(pricing.securityDepositPaise)} deposit`}
+                {kycVerified && dlMatched ? 'Includes refundable deposit' : 'KYC + DL next'}
               </HsText>
             </View>
             <Pressable
@@ -319,11 +493,41 @@ export function RideBookingScreen({
               testID="ride_confirm_btn"
             >
               <HsText variant="label" color={colors.inkInverse}>
-                {profile && !profile.isGuest ? 'Request ride' : 'Sign in to book'}
+                {profile && !profile.isGuest
+                  ? kycVerified && dlMatched
+                    ? 'Pay & Book Ride'
+                    : 'Verify & Book'
+                  : 'Sign in to book'}
               </HsText>
             </Pressable>
           </View>
         </View>
+      ) : null}
+
+      <DigiLockerKycModal
+        visible={showKycModal}
+        requireDrivingLicence
+        requiredVehicleClass={requiredClass}
+        initialKycVerified={kycVerified}
+        initialDlVerified={dlMatched}
+        onClose={() => setShowKycModal(false)}
+        onComplete={({ docType, last4, kycMaskedRef, dlMaskedRef, dlClass }) => {
+          if (!kycVerified) verifyMaskedKyc(last4, docType, kycMaskedRef);
+          if (dlMaskedRef && dlClass) verifyDrivingLicence(dlMaskedRef, dlClass);
+          setShowKycModal(false);
+          setShowPayModal(true);
+        }}
+      />
+
+      {selectedVehicle ? (
+        <PaymentModal
+          visible={showPayModal}
+          title={selectedVehicle.title}
+          subtitle={`${formatShortDate(pickupDate)} → ${formatShortDate(addDaysIso(pickupDate, days))} · incl. deposit`}
+          amountPaise={payablePaise}
+          onClose={() => setShowPayModal(false)}
+          onPaid={handlePaid}
+        />
       ) : null}
     </View>
   );

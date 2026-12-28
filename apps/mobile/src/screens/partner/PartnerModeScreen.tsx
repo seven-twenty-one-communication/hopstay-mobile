@@ -20,6 +20,7 @@ import {
   PartnerVehicleRecord,
 } from '../../types/models';
 import { ConfirmModal, HsText, StatusPill, YellowPlateBadge } from '../../components/Primitives';
+import { BlockedDatesModal, ChatModal } from '../../components/BookingModals';
 import { GuideFormModal, RideWizardModal, StayWizardModal } from './PartnerWizards';
 
 export function PartnerModeScreen() {
@@ -43,11 +44,15 @@ export function PartnerModeScreen() {
     deletePartnerGuide,
     updateStayBookingStatus,
     updateVehicleBookingStatus,
+    toggleBlockedDate,
+    sendChatMessage,
   } = useHopstay();
 
   const [showFocusPicker, setShowFocusPicker] = useState(data.partnerFocus === 'UNSET');
   const [stayModalOpen, setStayModalOpen] = useState(false);
   const [editingStay, setEditingStay] = useState<HostListingRecord | null>(null);
+  const [blockedStay, setBlockedStay] = useState<{ id: string; title: string } | null>(null);
+  const [chatTarget, setChatTarget] = useState<{ threadId: string; subjectTitle: string } | null>(null);
   const [rideModalOpen, setRideModalOpen] = useState(false);
   const [editingRide, setEditingRide] = useState<PartnerVehicleRecord | null>(null);
   const [attachStayId, setAttachStayId] = useState<string | null>(null);
@@ -63,6 +68,21 @@ export function PartnerModeScreen() {
 
   const stayTitleById = new Map(data.hostListings.map((s) => [s.id, s.title]));
 
+  const threadMap = new Map<string, { threadId: string; subjectTitle: string; lastText: string; count: number }>();
+  for (const m of data.messages) {
+    const prev = threadMap.get(m.threadId);
+    threadMap.set(m.threadId, {
+      threadId: m.threadId,
+      subjectTitle: m.subjectTitle,
+      lastText: m.text,
+      count: (prev?.count ?? 0) + 1,
+    });
+  }
+  const threads = Array.from(threadMap.values());
+  const activeMessages = chatTarget
+    ? data.messages.filter((m) => m.threadId === chatTarget.threadId)
+    : [];
+
   const selectFocus = (focus: PartnerFocus) => {
     setPartnerFocus(focus);
     setShowFocusPicker(false);
@@ -73,6 +93,7 @@ export function PartnerModeScreen() {
     { id: 'RIDES', label: 'Rides', count: data.partnerVehicles.length },
     { id: 'EXPLORE', label: 'Explore', count: data.partnerGuides.length },
     { id: 'BOOKINGS', label: 'Bookings', count: totalBookings },
+    { id: 'MESSAGES', label: 'Messages', count: threads.length },
   ];
 
   return (
@@ -254,19 +275,30 @@ export function PartnerModeScreen() {
                       </View>
                     </View>
 
-                    <Pressable
-                      onPress={() => {
-                        setEditingRide(null);
-                        setAttachStayId(stay.id);
-                        setRideModalOpen(true);
-                      }}
-                      style={styles.attachRideBtn}
-                    >
-                      <Ionicons name="bicycle-outline" size={16} color={colors.secondary} />
-                      <HsText variant="label" color={colors.secondary}>
-                        + Attach ride to this stay
-                      </HsText>
-                    </Pressable>
+                    <View style={styles.dualRow}>
+                      <Pressable
+                        onPress={() => {
+                          setEditingRide(null);
+                          setAttachStayId(stay.id);
+                          setRideModalOpen(true);
+                        }}
+                        style={[styles.attachRideBtn, { flex: 1 }]}
+                      >
+                        <Ionicons name="bicycle-outline" size={16} color={colors.secondary} />
+                        <HsText variant="label" color={colors.secondary} style={{ fontSize: 12 }}>
+                          + Attach ride
+                        </HsText>
+                      </Pressable>
+                      <Pressable
+                        onPress={() => setBlockedStay({ id: stay.id, title: stay.title })}
+                        style={styles.blockedBtn}
+                      >
+                        <Ionicons name="calendar-outline" size={15} color={colors.ink} />
+                        <HsText variant="label" color={colors.ink} style={{ fontSize: 12 }}>
+                          {`Blocked (${(data.blockedDatesByStay[stay.id] ?? []).length})`}
+                        </HsText>
+                      </Pressable>
+                    </View>
 
                     <View style={styles.actionRow}>
                       <Pressable onPress={() => toggleHostListingStatus(stay.id)} style={styles.actionBtn}>
@@ -501,6 +533,17 @@ export function PartnerModeScreen() {
                       <Pressable onPress={() => updateStayBookingStatus(b.id, 'COMPLETED')} style={styles.actionBtn}>
                         <HsText variant="caption" style={{ fontWeight: '700' }}>Complete</HsText>
                       </Pressable>
+                      <Pressable
+                        onPress={() =>
+                          setChatTarget({
+                            threadId: `booking_${b.id}`,
+                            subjectTitle: `${b.stayTitle} (${b.bookingRef})`,
+                          })
+                        }
+                        style={styles.actionBtn}
+                      >
+                        <HsText variant="caption" style={{ fontWeight: '700' }}>Message</HsText>
+                      </Pressable>
                       <Pressable onPress={() => updateStayBookingStatus(b.id, 'CANCELLED')} style={[styles.actionBtn, styles.deleteBtn]}>
                         <HsText variant="caption" color={colors.error} style={{ fontWeight: '700' }}>Cancel</HsText>
                       </Pressable>
@@ -526,6 +569,17 @@ export function PartnerModeScreen() {
                       <Pressable onPress={() => updateVehicleBookingStatus(r.id, 'COMPLETED')} style={styles.actionBtn}>
                         <HsText variant="caption" style={{ fontWeight: '700' }}>Complete</HsText>
                       </Pressable>
+                      <Pressable
+                        onPress={() =>
+                          setChatTarget({
+                            threadId: `booking_${r.id}`,
+                            subjectTitle: `${r.vehicleTitle} (${r.bookingRef})`,
+                          })
+                        }
+                        style={styles.actionBtn}
+                      >
+                        <HsText variant="caption" style={{ fontWeight: '700' }}>Message</HsText>
+                      </Pressable>
                       <Pressable onPress={() => updateVehicleBookingStatus(r.id, 'CANCELLED')} style={[styles.actionBtn, styles.deleteBtn]}>
                         <HsText variant="caption" color={colors.error} style={{ fontWeight: '700' }}>Cancel</HsText>
                       </Pressable>
@@ -541,6 +595,44 @@ export function PartnerModeScreen() {
                   </HsText>
                 </View>
               ) : null}
+            </>
+          ) : null}
+
+          {/* MESSAGES TAB */}
+          {partnerTab === 'MESSAGES' ? (
+            <>
+              <HsText variant="heading">Guest messages</HsText>
+              {threads.length === 0 ? (
+                <View style={styles.emptyBox}>
+                  <Ionicons name="chatbubbles-outline" size={28} color={colors.muted} />
+                  <HsText variant="subheading">No conversations yet</HsText>
+                  <HsText variant="caption" color={colors.muted} style={{ textAlign: 'center' }}>
+                    Messages from guests on stay pages or bookings appear here.
+                  </HsText>
+                </View>
+              ) : (
+                threads.map((t) => (
+                  <Pressable
+                    key={t.threadId}
+                    onPress={() => setChatTarget({ threadId: t.threadId, subjectTitle: t.subjectTitle })}
+                    style={styles.listingCard}
+                  >
+                    <View style={styles.betweenRow}>
+                      <HsText variant="subheading" numberOfLines={1} style={{ flex: 1 }}>
+                        {t.subjectTitle}
+                      </HsText>
+                      <View style={styles.msgCountPill}>
+                        <HsText variant="monoBold" color={colors.inkInverse} style={{ fontSize: 10 }}>
+                          {String(t.count)}
+                        </HsText>
+                      </View>
+                    </View>
+                    <HsText variant="caption" color={colors.muted} numberOfLines={1}>
+                      {t.lastText}
+                    </HsText>
+                  </Pressable>
+                ))
+              )}
             </>
           ) : null}
         </View>
@@ -607,6 +699,33 @@ export function PartnerModeScreen() {
           setConfirmSignOut(false);
           signOut();
         }}
+      />
+
+      <BlockedDatesModal
+        visible={Boolean(blockedStay)}
+        stayTitle={blockedStay?.title ?? ''}
+        blockedDates={blockedStay ? data.blockedDatesByStay[blockedStay.id] ?? [] : []}
+        onToggle={(isoDate) => {
+          if (blockedStay) toggleBlockedDate(blockedStay.id, isoDate);
+        }}
+        onClose={() => setBlockedStay(null)}
+      />
+
+      <ChatModal
+        visible={Boolean(chatTarget)}
+        subjectTitle={chatTarget?.subjectTitle ?? 'Messages'}
+        viewerRole="PARTNER"
+        messages={activeMessages}
+        onSend={(text) => {
+          if (!chatTarget) return;
+          sendChatMessage({
+            threadId: chatTarget.threadId,
+            subjectTitle: chatTarget.subjectTitle,
+            sender: 'PARTNER',
+            text,
+          });
+        }}
+        onClose={() => setChatTarget(null)}
       />
     </View>
   );
@@ -713,6 +832,7 @@ const styles = StyleSheet.create({
   listingTop: { flexDirection: 'row', gap: 12 },
   thumb: { width: 72, height: 72, borderRadius: radii.md, backgroundColor: colors.surfaceLow },
   betweenRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  dualRow: { flexDirection: 'row', gap: 8 },
   attachRideBtn: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -721,6 +841,27 @@ const styles = StyleSheet.create({
     minHeight: 38,
     borderRadius: radii.md,
     backgroundColor: colors.secondarySoft,
+  },
+  blockedBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    minHeight: 38,
+    paddingHorizontal: 14,
+    borderRadius: radii.md,
+    backgroundColor: colors.surfaceLow,
+    borderWidth: 1,
+    borderColor: colors.borderSubtle,
+  },
+  msgCountPill: {
+    minWidth: 22,
+    height: 22,
+    borderRadius: 11,
+    paddingHorizontal: 6,
+    backgroundColor: colors.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   linkBadge: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: radii.pill },
   actionRow: { flexDirection: 'row', gap: 8 },

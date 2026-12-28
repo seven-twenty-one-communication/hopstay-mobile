@@ -81,6 +81,22 @@
   padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
 }
 
+[data-device="ios"] .pb-safe {
+  padding-bottom: 22px;
+}
+
+[data-device="android"] .pb-safe {
+  padding-bottom: 18px;
+}
+
+[data-device="ios"] .mobile-bottom-offset {
+  bottom: 80px;
+}
+
+[data-device="android"] .mobile-bottom-offset {
+  bottom: 76px;
+}
+
 .pt-safe {
   padding-top: env(safe-area-inset-top);
 }

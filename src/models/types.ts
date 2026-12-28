@@ -9,7 +9,7 @@ export type StayCategory =
   | "FAMILY";
 
 export type PartnerFocus = "UNSET" | "STAYS" | "RIDES" | "BOTH";
-export type PartnerTab = "STAYS" | "RIDES" | "EXPLORE" | "BOOKINGS";
+export type PartnerTab = "STAYS" | "RIDES" | "EXPLORE" | "BOOKINGS" | "MESSAGES";
 export type TravellerTab = "explore" | "askme" | "wishlist" | "trips" | "profile";
 
 export type ListingStatus = "LIVE" | "PENDING_REVIEW" | "PAUSED";
@@ -17,6 +17,9 @@ export type StayBookingStatus = "CONFIRMED" | "AWAITING_PAYMENT" | "COMPLETED" |
 export type RideBookingStatus = "PENDING" | "CONFIRMED" | "COMPLETED" | "CANCELLED";
 export type VehicleType = "SCOOTER" | "BIKE" | "CAR";
 export type GuideType = "SPOT" | "DINING" | "EXPERIENCE";
+export type PaymentMethod = "UPI" | "CARD" | "NETBANKING";
+export type KycDocType = "AADHAAR" | "PASSPORT" | "VOTER_ID";
+export type DlClass = "MCWG" | "LMV" | "BOTH";
 
 export interface RoleRequest {
   id: string;
@@ -34,6 +37,12 @@ export interface UserProfile {
   emailVerified: boolean;
   roles: string[];
   roleRequests: RoleRequest[];
+  kycStatus?: "NONE" | "VERIFIED_MASKED";
+  kycDocType?: KycDocType;
+  kycMaskedRef?: string;
+  dlVerified?: boolean;
+  dlMaskedRef?: string;
+  dlClass?: DlClass;
 }
 
 export interface BookingRecord {
@@ -50,9 +59,15 @@ export interface BookingRecord {
   baseAmountPaise: number;
   cleaningFeePaise: number;
   serviceFeePaise: number;
+  discountPaise?: number;
+  promoCode?: string | null;
   gstPaise: number;
   gstRatePercent: 12 | 18;
   totalAmountPaise: number;
+  paymentMethod?: PaymentMethod;
+  paymentRef?: string;
+  refundAmountPaise?: number;
+  reviewId?: string | null;
   digilockerStatus: "SKIPPED" | "VERIFIED_MASKED";
   digilockerMaskedRef: string | null;
   status: StayBookingStatus;
@@ -72,14 +87,44 @@ export interface VehicleEnquiryRecord {
   returnDate: string;
   daysCount: number;
   dailyRatePaise: number;
+  discountPaise?: number;
+  promoCode?: string | null;
   totalAmountPaise: number;
   securityDepositPaise: number;
+  paymentMethod?: PaymentMethod;
+  paymentRef?: string;
+  refundAmountPaise?: number;
+  reviewId?: string | null;
+  digilockerStatus?: "SKIPPED" | "VERIFIED_MASKED";
+  digilockerMaskedRef?: string | null;
+  dlVerified?: boolean;
+  dlMaskedRef?: string | null;
   handoverOtp: string;
   imageUrl: string;
   linkedStayId: string | null;
   linkedStayTitle: string | null;
   note: string;
   status: RideBookingStatus;
+  createdAt: string;
+}
+
+export interface ReviewRecord {
+  id: string;
+  targetType: "STAY" | "RIDE";
+  targetId: string;
+  bookingId: string;
+  rating: number;
+  comment: string;
+  authorName: string;
+  createdAt: string;
+}
+
+export interface ChatMessage {
+  id: string;
+  threadId: string;
+  subjectTitle: string;
+  sender: "TRAVELLER" | "PARTNER";
+  text: string;
   createdAt: string;
 }
 
@@ -142,6 +187,9 @@ export interface PersistedAppData {
   partnerFocus: PartnerFocus;
   partnerVehicles: PartnerVehicleRecord[];
   partnerGuides: PartnerGuideRecord[];
+  reviews: ReviewRecord[];
+  messages: ChatMessage[];
+  blockedDatesByStay: Record<string, string[]>;
 }
 
 /* Unified Traveller Catalog Models (merge curated + partner LIVE) */

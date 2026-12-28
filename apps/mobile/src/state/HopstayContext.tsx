@@ -5,17 +5,22 @@ import {
   AskMeMessage,
   BookingRecord,
   BookingStatus,
+  ChatMessage,
+  DlClass,
   EnquiryStatus,
   ExploreMode,
   GuideCatalogItem,
   HostListingRecord,
   ImageRef,
+  KycDocType,
   ListingStatus,
   PartnerFocus,
   PartnerGuideRecord,
   PartnerTab,
   PartnerVehicleRecord,
+  PaymentMethod,
   PersistedAppData,
+  ReviewRecord,
   SearchFilterState,
   StayCatalogItem,
   StayCategory,
@@ -30,12 +35,16 @@ import {
   addDaysIso,
   calculateRidePricing,
   calculateStayPricing,
+  calculateStayRefundPaise,
+  datesOverlap,
   diffDaysIso,
+  enumerateNights,
   formatPaiseInr,
   formatRupeesInr,
   generateBookingRef,
   generateHandoverOtp,
   generateId,
+  generatePaymentRef,
   todayIsoDate,
 } from '../data/money';
 import { BUNDLED_IMAGES, BundledImageKey } from '../data/assets';
@@ -96,7 +105,8 @@ interface HopstayContextValue {
   signInWithPhone: (phone10: string, displayName?: string) => void;
   continueAsGuest: () => void;
   updateDisplayName: (name: string) => void;
-  verifyMaskedKyc: (last4: string) => void;
+  verifyMaskedKyc: (last4: string, docType?: KycDocType, maskedRef?: string) => void;
+  verifyDrivingLicence: (dlMaskedRef: string, dlClass: DlClass) => void;
   signOut: () => void;
   deleteAccountAndReset: () => Promise<void>;
 
@@ -105,12 +115,16 @@ interface HopstayContextValue {
   isWishlisted: (stayId: string) => boolean;
 
   // Bookings
+  isStayDateConflict: (stayId: string, checkIn: string, checkOut: string) => { conflict: boolean; reason: string };
   createStayBooking: (params: {
     stay: StayCatalogItem;
     checkIn: string;
     checkOut: string;
     guests: number;
     kycVerified: boolean;
+    promoCode?: string | null;
+    discountPaise?: number;
+    paymentMethod?: PaymentMethod;
   }) => BookingRecord | null;
   cancelStayBooking: (bookingId: string) => void;
   updateStayBookingStatus: (bookingId: string, status: BookingStatus) => void;
@@ -120,11 +134,30 @@ interface HopstayContextValue {
     vehicle: VehicleCatalogItem;
     pickupDate: string;
     days: number;
+    promoCode?: string | null;
+    discountPaise?: number;
+    paymentMethod?: PaymentMethod;
   }) => VehicleEnquiryRecord | null;
   cancelVehicleBooking: (enquiryId: string) => void;
   updateVehicleBookingStatus: (enquiryId: string, status: EnquiryStatus) => void;
 
+  // Reviews & Messaging
+  submitReview: (params: {
+    targetType: 'STAY' | 'RIDE';
+    targetId: string;
+    bookingId: string;
+    rating: number;
+    comment: string;
+  }) => ReviewRecord | null;
+  sendChatMessage: (params: {
+    threadId: string;
+    subjectTitle: string;
+    sender: 'TRAVELLER' | 'PARTNER';
+    text: string;
+  }) => void;
+
   // Partner CRUD
+  toggleBlockedDate: (stayId: string, isoDate: string) => void;
   setPartnerFocus: (focus: PartnerFocus) => void;
   saveHostListing: (listing: Omit<HostListingRecord, 'id' | 'createdAt'> & { id?: string }) => HostListingRecord;
   toggleHostListingStatus: (id: string) => void;
@@ -270,8 +303,18 @@ export function HopstayProvider({ children }: { children: React.ReactNode }) {
       hasHostRide: s.hasHostRide || livePartnerVehiclesByStay.has(s.id),
     }));
 
-    return [...partnerLive, ...curatedWithLiveFlag];
-  }, [data.hostListings, data.partnerVehicles, data.profile?.displayName]);
+    const mergeRatings = (s: StayCatalogItem): StayCatalogItem => {
+      const revs = data.reviews.filter((r) => r.targetType === 'STAY' && r.targetId === s.id);
+      if (revs.length === 0) return s;
+      const baseTotal = s.rating * s.reviewCount;
+      const addTotal = revs.reduce((acc, r) => acc + r.rating, 0);
+      const nextCount = s.reviewCount + revs.length;
+      const nextAvg = Math.round(((baseTotal + addTotal) / nextCount) * 10) / 10;
+      return { ...s, rating: nextAvg, reviewCount: nextCount };
+    };
+
+    return [...partnerLive, ...curatedWithLiveFlag].map(mergeRatings);
+  }, [data.hostListings, data.partnerVehicles, data.profile?.displayName, data.reviews]);
 
   const stayTitleById = useMemo(() => {
     const map = new Map<string, string>();
@@ -395,19 +438,39 @@ export function HopstayProvider({ children }: { children: React.ReactNode }) {
   );
 
   const verifyMaskedKyc = useCallback(
-    (last4: string) => {
+    (last4: string, docType: KycDocType = 'AADHAAR', maskedRef?: string) => {
       const clean4 = last4.replace(/\D/g, '').slice(-4) || '0000';
+      const ref = maskedRef || `DL-${docType.slice(0, 3)}-XXXX-${clean4}`;
       persist((prev) => ({
         ...prev,
         profile: prev.profile
           ? {
               ...prev.profile,
               kycStatus: 'VERIFIED_MASKED',
-              kycMaskedRef: `XXXX-XXXX-${clean4}`,
+              kycDocType: docType,
+              kycMaskedRef: ref,
             }
           : null,
       }));
       showToast('DigiLocker KYC verified (masked)');
+    },
+    [persist, showToast]
+  );
+
+  const verifyDrivingLicence = useCallback(
+    (dlMaskedRef: string, dlClass: DlClass) => {
+      persist((prev) => ({
+        ...prev,
+        profile: prev.profile
+          ? {
+              ...prev.profile,
+              dlVerified: true,
+              dlMaskedRef,
+              dlClass,
+            }
+          : null,
+      }));
+      showToast(`Driving Licence verified (${dlClass})`);
     },
     [persist, showToast]
   );
@@ -500,6 +563,31 @@ export function HopstayProvider({ children }: { children: React.ReactNode }) {
     [data.wishlistIds]
   );
 
+  const isStayDateConflict = useCallback(
+    (stayId: string, checkIn: string, checkOut: string): { conflict: boolean; reason: string } => {
+      const blocked = data.blockedDatesByStay[stayId] ?? [];
+      const nights = enumerateNights(checkIn, checkOut);
+      const blockedHit = nights.find((d) => blocked.includes(d));
+      if (blockedHit) {
+        return { conflict: true, reason: `Host blocked ${blockedHit}. Please pick other dates.` };
+      }
+      const overlap = data.bookings.find(
+        (b) =>
+          b.stayId === stayId &&
+          b.status !== 'CANCELLED' &&
+          datesOverlap(checkIn, checkOut, b.checkIn, b.checkOut)
+      );
+      if (overlap) {
+        return {
+          conflict: true,
+          reason: `Dates overlap with existing booking ${overlap.bookingRef}.`,
+        };
+      }
+      return { conflict: false, reason: '' };
+    },
+    [data.blockedDatesByStay, data.bookings]
+  );
+
   // Stay Bookings
   const createStayBooking = useCallback(
     ({
@@ -508,19 +596,32 @@ export function HopstayProvider({ children }: { children: React.ReactNode }) {
       checkOut,
       guests,
       kycVerified,
+      promoCode = null,
+      discountPaise = 0,
+      paymentMethod = 'UPI',
     }: {
       stay: StayCatalogItem;
       checkIn: string;
       checkOut: string;
       guests: number;
       kycVerified: boolean;
+      promoCode?: string | null;
+      discountPaise?: number;
+      paymentMethod?: PaymentMethod;
     }): BookingRecord | null => {
       if (!data.profile || data.profile.isGuest) {
         openAuthPrompt();
         return null;
       }
+      const conflictCheck = isStayDateConflict(stay.id, checkIn, checkOut);
+      if (conflictCheck.conflict) {
+        showToast(conflictCheck.reason);
+        return null;
+      }
       const nights = diffDaysIso(checkIn, checkOut);
       const breakdown = calculateStayPricing(stay.nightlyPricePaise, stay.cleaningFeePaise, nights);
+      const safeDiscount = Math.max(0, Math.min(breakdown.totalAmountPaise, Math.trunc(discountPaise)));
+      const finalTotal = Math.max(0, breakdown.totalAmountPaise - safeDiscount);
       const firstPhoto = stay.photos[0];
       const imageRef = typeof firstPhoto === 'string' ? firstPhoto : stay.coverKey || 'goa';
       const record: BookingRecord = {
@@ -538,27 +639,41 @@ export function HopstayProvider({ children }: { children: React.ReactNode }) {
         cleaningFeePaise: breakdown.cleaningFeePaise,
         serviceFeePaise: breakdown.serviceFeePaise,
         gstPaise: breakdown.gstPaise,
-        totalAmountPaise: breakdown.totalAmountPaise,
+        gstSlabPercent: breakdown.gstSlabPercent,
+        totalAmountPaise: finalTotal,
+        promoCode,
+        discountPaise: safeDiscount,
+        paymentMethod,
+        paymentRef: generatePaymentRef(),
         status: 'CONFIRMED',
         createdAt: new Date().toISOString(),
         kycVerified,
+        kycMaskedRef: data.profile.kycMaskedRef,
       };
       persist((prev) => ({ ...prev, bookings: [record, ...prev.bookings] }));
       showToast(`Stay booked · ${record.bookingRef}`);
       return record;
     },
-    [data.profile, openAuthPrompt, persist, showToast]
+    [data.profile, isStayDateConflict, openAuthPrompt, persist, showToast]
   );
 
   const cancelStayBooking = useCallback(
     (bookingId: string) => {
+      const target = data.bookings.find((b) => b.id === bookingId);
+      const refund = target ? calculateStayRefundPaise(target.totalAmountPaise, target.checkIn) : null;
       persist((prev) => ({
         ...prev,
-        bookings: prev.bookings.map((b) => (b.id === bookingId ? { ...b, status: 'CANCELLED' } : b)),
+        bookings: prev.bookings.map((b) =>
+          b.id === bookingId
+            ? { ...b, status: 'CANCELLED', refundAmountPaise: refund?.refundPaise ?? b.totalAmountPaise }
+            : b
+        ),
       }));
-      showToast('Stay booking cancelled');
+      showToast(
+        refund ? `Cancelled · Refund ${formatPaiseInr(refund.refundPaise)}` : 'Stay booking cancelled'
+      );
     },
-    [persist, showToast]
+    [data.bookings, persist, showToast]
   );
 
   const updateStayBookingStatus = useCallback(
@@ -578,16 +693,24 @@ export function HopstayProvider({ children }: { children: React.ReactNode }) {
       vehicle,
       pickupDate,
       days,
+      promoCode = null,
+      discountPaise = 0,
+      paymentMethod = 'UPI',
     }: {
       vehicle: VehicleCatalogItem;
       pickupDate: string;
       days: number;
+      promoCode?: string | null;
+      discountPaise?: number;
+      paymentMethod?: PaymentMethod;
     }): VehicleEnquiryRecord | null => {
       if (!data.profile || data.profile.isGuest) {
         openAuthPrompt();
         return null;
       }
       const pricing = calculateRidePricing(vehicle.dailyRatePaise, vehicle.securityDepositPaise, days);
+      const safeDiscount = Math.max(0, Math.min(pricing.totalAmountPaise, Math.trunc(discountPaise)));
+      const finalRental = Math.max(0, pricing.totalAmountPaise - safeDiscount);
       const firstPhoto = vehicle.photos[0];
       const imageUrl = typeof firstPhoto === 'string' ? firstPhoto : vehicle.coverKey || 'scooter';
       const record: VehicleEnquiryRecord = {
@@ -604,20 +727,25 @@ export function HopstayProvider({ children }: { children: React.ReactNode }) {
         returnDate: addDaysIso(pickupDate, pricing.days),
         days: pricing.days,
         dailyRatePaise: vehicle.dailyRatePaise,
-        totalAmountPaise: pricing.totalAmountPaise,
+        totalAmountPaise: finalRental,
         securityDepositPaise: pricing.securityDepositPaise,
+        promoCode,
+        discountPaise: safeDiscount,
+        paymentMethod,
+        paymentRef: generatePaymentRef(),
+        dlMaskedRef: data.profile.dlMaskedRef,
         imageUrl,
         linkedStayId: vehicle.linkedStayId,
         linkedStayTitle: vehicle.linkedStayTitle,
         handoverOtp: generateHandoverOtp(),
-        status: 'PENDING',
+        status: 'CONFIRMED',
         createdAt: new Date().toISOString(),
       };
       persist((prev) => ({
         ...prev,
         vehicleEnquiries: [record, ...prev.vehicleEnquiries],
       }));
-      showToast(`Ride requested · ${record.bookingRef}`);
+      showToast(`Ride confirmed · ${record.bookingRef}`);
       return record;
     },
     [data.profile, openAuthPrompt, persist, showToast]
@@ -625,15 +753,17 @@ export function HopstayProvider({ children }: { children: React.ReactNode }) {
 
   const cancelVehicleBooking = useCallback(
     (enquiryId: string) => {
+      const target = data.vehicleEnquiries.find((v) => v.id === enquiryId);
+      const refundPaise = target ? target.totalAmountPaise + target.securityDepositPaise : 0;
       persist((prev) => ({
         ...prev,
         vehicleEnquiries: prev.vehicleEnquiries.map((v) =>
-          v.id === enquiryId ? { ...v, status: 'CANCELLED' } : v
+          v.id === enquiryId ? { ...v, status: 'CANCELLED', refundAmountPaise: refundPaise } : v
         ),
       }));
-      showToast('Ride booking cancelled');
+      showToast(`Ride cancelled · Refund ${formatPaiseInr(refundPaise)}`);
     },
-    [persist, showToast]
+    [data.vehicleEnquiries, persist, showToast]
   );
 
   const updateVehicleBookingStatus = useCallback(
@@ -647,6 +777,91 @@ export function HopstayProvider({ children }: { children: React.ReactNode }) {
       showToast(`Ride marked ${status.toLowerCase()}`);
     },
     [persist, showToast]
+  );
+
+  // Reviews & Messaging
+  const submitReview = useCallback(
+    ({
+      targetType,
+      targetId,
+      bookingId,
+      rating,
+      comment,
+    }: {
+      targetType: 'STAY' | 'RIDE';
+      targetId: string;
+      bookingId: string;
+      rating: number;
+      comment: string;
+    }): ReviewRecord | null => {
+      const rev: ReviewRecord = {
+        id: generateId('rev'),
+        targetType,
+        targetId,
+        bookingId,
+        reviewerName: data.profile?.displayName || 'Hopstay Guest',
+        rating: Math.max(1, Math.min(5, Math.round(rating))),
+        comment: comment.trim(),
+        createdAt: new Date().toISOString(),
+      };
+      persist((prev) => ({
+        ...prev,
+        reviews: [rev, ...prev.reviews],
+        bookings:
+          targetType === 'STAY'
+            ? prev.bookings.map((b) => (b.id === bookingId ? { ...b, reviewId: rev.id } : b))
+            : prev.bookings,
+        vehicleEnquiries:
+          targetType === 'RIDE'
+            ? prev.vehicleEnquiries.map((v) => (v.id === bookingId ? { ...v, reviewId: rev.id } : v))
+            : prev.vehicleEnquiries,
+      }));
+      showToast('Thanks for your review!');
+      return rev;
+    },
+    [data.profile?.displayName, persist, showToast]
+  );
+
+  const sendChatMessage = useCallback(
+    ({
+      threadId,
+      subjectTitle,
+      sender,
+      text,
+    }: {
+      threadId: string;
+      subjectTitle: string;
+      sender: 'TRAVELLER' | 'PARTNER';
+      text: string;
+    }) => {
+      const trimmed = text.trim();
+      if (!trimmed) return;
+      const msg: ChatMessage = {
+        id: generateId('chat'),
+        threadId,
+        subjectTitle,
+        sender,
+        text: trimmed,
+        createdAt: new Date().toISOString(),
+      };
+      persist((prev) => ({ ...prev, messages: [...prev.messages, msg] }));
+    },
+    [persist]
+  );
+
+  const toggleBlockedDate = useCallback(
+    (stayId: string, isoDate: string) => {
+      persist((prev) => {
+        const current = prev.blockedDatesByStay[stayId] ?? [];
+        const exists = current.includes(isoDate);
+        const nextList = exists ? current.filter((d) => d !== isoDate) : [...current, isoDate].sort();
+        return {
+          ...prev,
+          blockedDatesByStay: { ...prev.blockedDatesByStay, [stayId]: nextList },
+        };
+      });
+    },
+    [persist]
   );
 
   // Partner CRUD
@@ -979,16 +1194,21 @@ export function HopstayProvider({ children }: { children: React.ReactNode }) {
     continueAsGuest,
     updateDisplayName,
     verifyMaskedKyc,
+    verifyDrivingLicence,
     signOut,
     deleteAccountAndReset,
     toggleWishlist,
     isWishlisted,
+    isStayDateConflict,
     createStayBooking,
     cancelStayBooking,
     updateStayBookingStatus,
     createVehicleBooking,
     cancelVehicleBooking,
     updateVehicleBookingStatus,
+    submitReview,
+    sendChatMessage,
+    toggleBlockedDate,
     setPartnerFocus,
     saveHostListing,
     toggleHostListingStatus,

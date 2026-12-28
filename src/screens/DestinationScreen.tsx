@@ -51,7 +51,7 @@ export function DestinationScreen({ slug }: { slug: string }) {
   };
 
   return (
-    <div className="min-h-screen bg-[#FBF9F6] pb-14">
+    <div className="min-h-full bg-[#FBF9F6] pb-14">
       <header className="sticky top-0 z-30 border-b border-[#EAE2DE] bg-white/95 backdrop-blur-md">
         <div className="mx-auto flex h-14 w-full max-w-[960px] items-center justify-between gap-2 px-3">
           <button
@@ -88,7 +88,7 @@ export function DestinationScreen({ slug }: { slug: string }) {
 
       <main className="mx-auto w-full max-w-[960px] space-y-8 px-4 pt-4">
         {/* Hero */}
-        <div className="relative aspect-[16/9] w-full overflow-hidden rounded-[20px] bg-[#1B1C1A] sm:aspect-[21/9]">
+        <div className="relative aspect-[16/9] w-full overflow-hidden rounded-[20px] bg-[#1B1C1A] @min-[640px]:aspect-[21/9]">
           <PhotoFrame
             src={destination.imageUrl}
             alt={destination.name}
@@ -129,7 +129,7 @@ export function DestinationScreen({ slug }: { slug: string }) {
               No stays published in {destination.cityName} yet.
             </p>
           ) : (
-            <div className="grid grid-cols-1 gap-x-5 gap-y-7 min-[640px]:grid-cols-2">
+            <div className="grid grid-cols-1 gap-x-5 gap-y-7 @min-[640px]:grid-cols-2">
               {cityStays.map((stay) => (
                 <StayCard
                   key={stay.id}
@@ -152,7 +152,7 @@ export function DestinationScreen({ slug }: { slug: string }) {
               </h3>
               <span className="font-mono-tabular text-xs text-[#58413C]">{cityVehicles.length}</span>
             </div>
-            <div className="grid grid-cols-1 gap-x-5 gap-y-7 min-[640px]:grid-cols-2">
+            <div className="grid grid-cols-1 gap-x-5 gap-y-7 @min-[640px]:grid-cols-2">
               {cityVehicles.map((vehicle) => (
                 <VehicleCard
                   key={vehicle.id}
@@ -174,7 +174,7 @@ export function DestinationScreen({ slug }: { slug: string }) {
         {attractions.length > 0 ? (
           <section className="space-y-3">
             <h3 className="font-display text-xl font-bold text-[#1B1C1A]">Attractions</h3>
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-4 @min-[640px]:grid-cols-2">
               {attractions.map((item) => (
                 <div
                   key={item.id}

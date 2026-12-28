@@ -3,6 +3,7 @@ import {
   Bike,
   ChevronRight,
   Home,
+  IdCard,
   LogOut,
   ShieldCheck,
   Trash2,
@@ -10,6 +11,7 @@ import {
 } from "lucide-react";
 import { useHopstay } from "../context/HopstayContext";
 import { ConfirmDialog } from "../components/Navigation";
+import { DigiLockerKycSheet } from "../components/BookingModals";
 
 export function ProfileScreen() {
   const {
@@ -17,6 +19,8 @@ export function ProfileScreen() {
     isSignedIn,
     openAuth,
     updateDisplayName,
+    verifyDigiLockerKyc,
+    verifyDrivingLicence,
     enterPartnerMode,
     signOut,
     deleteAccountAndReset,
@@ -25,6 +29,10 @@ export function ProfileScreen() {
 
   const [nameInput, setNameInput] = useState(data.profile?.displayName ?? "");
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [showKycSheet, setShowKycSheet] = useState(false);
+
+  const kycVerified = data.profile?.kycStatus === "VERIFIED_MASKED";
+  const dlVerified = Boolean(data.profile?.dlVerified);
 
   useEffect(() => {
     setNameInput(data.profile?.displayName ?? "");
@@ -36,7 +44,7 @@ export function ProfileScreen() {
     data.hostListings.length + data.partnerVehicles.length + data.partnerGuides.length;
 
   return (
-    <div className="min-h-screen bg-[#FBF9F6] pb-24 min-[600px]:pb-12">
+    <div className="min-h-full bg-[#FBF9F6] pb-24 @min-[600px]:pb-12">
       <header className="sticky top-0 z-30 border-b border-[#EAE2DE] bg-white/95 backdrop-blur-md">
         <div className="mx-auto flex h-16 w-full max-w-[680px] items-center justify-between px-4">
           <h1 className="font-display text-2xl font-bold text-[#1B1C1A]">Profile</h1>
@@ -106,7 +114,7 @@ export function ProfileScreen() {
                   e.preventDefault();
                   updateDisplayName(nameInput);
                 }}
-                className="flex flex-col gap-2 sm:flex-row"
+                className="flex flex-col gap-2 @min-[640px]:flex-row"
               >
                 <input
                   type="text"
@@ -142,6 +150,49 @@ export function ProfileScreen() {
                   {partnerCount}
                 </p>
                 <p className="mt-0.5 text-xs text-[#58413C]">Partner listings</p>
+              </div>
+            </section>
+
+            {/* Identity & Driving Licence (DigiLocker) */}
+            <section className="space-y-3 rounded-[20px] border border-[#E0BFB9] bg-white p-5">
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <h3 className="font-display text-base font-bold text-[#1B1C1A]">
+                    DigiLocker verification
+                  </h3>
+                  <p className="text-xs text-[#58413C]">
+                    Masked status only — speeds up stay & ride checkout.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowKycSheet(true)}
+                  className="min-h-[38px] shrink-0 rounded-full bg-[#2C694E] px-4 text-xs font-semibold text-white"
+                >
+                  {kycVerified && dlVerified ? "Update" : "Verify"}
+                </button>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <span
+                  className={`inline-flex items-center gap-1 rounded-full px-3 py-1 font-mono-tabular text-[11px] font-semibold ${
+                    kycVerified
+                      ? "bg-[#AEEECB] text-[#316E52]"
+                      : "bg-[#F5F3F0] text-[#58413C]"
+                  }`}
+                >
+                  <ShieldCheck className="h-3.5 w-3.5" />
+                  {kycVerified ? `KYC ${data.profile?.kycMaskedRef}` : "KYC pending"}
+                </span>
+                <span
+                  className={`inline-flex items-center gap-1 rounded-full px-3 py-1 font-mono-tabular text-[11px] font-semibold ${
+                    dlVerified
+                      ? "bg-[#AEEECB] text-[#316E52]"
+                      : "bg-[#F5F3F0] text-[#58413C]"
+                  }`}
+                >
+                  <IdCard className="h-3.5 w-3.5" />
+                  {dlVerified ? `DL ${data.profile?.dlMaskedRef} (${data.profile?.dlClass})` : "DL not linked"}
+                </span>
               </div>
             </section>
 
@@ -229,6 +280,21 @@ export function ProfileScreen() {
           onConfirm={() => {
             setConfirmDelete(false);
             deleteAccountAndReset();
+          }}
+        />
+      ) : null}
+
+      {showKycSheet ? (
+        <DigiLockerKycSheet
+          requireDrivingLicence
+          requiredVehicleClass="BOTH"
+          initialKycVerified={kycVerified}
+          initialDlVerified={dlVerified}
+          onClose={() => setShowKycSheet(false)}
+          onComplete={({ docType, kycMaskedRef, dlMaskedRef, dlClass }) => {
+            verifyDigiLockerKyc(docType, kycMaskedRef);
+            if (dlMaskedRef && dlClass) verifyDrivingLicence(dlMaskedRef, dlClass);
+            setShowKycSheet(false);
           }}
         />
       ) : null}

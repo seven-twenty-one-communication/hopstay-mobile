@@ -59,9 +59,9 @@ export function WelcomeAuthScreen({
   };
 
   return (
-    <div className="min-h-screen w-full bg-[#FBF9F6] pb-10">
+    <div className="min-h-full w-full bg-[#FBF9F6] pb-10">
       {/* Full-bleed sunlit destination hero crossfade */}
-      <div className="relative h-[300px] w-full overflow-hidden bg-[#1B1C1A] sm:h-[340px]">
+      <div className="relative h-[300px] w-full overflow-hidden bg-[#1B1C1A] @min-[640px]:h-[340px]">
         {FALLBACK_HERO_SLIDES.map((slide, idx) => (
           <img
             key={slide.label}

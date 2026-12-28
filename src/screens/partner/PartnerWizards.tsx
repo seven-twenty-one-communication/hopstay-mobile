@@ -876,14 +876,14 @@ function WizardShell({
 }) {
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-[#1B1C1A]/60 backdrop-blur-[2px] sm:items-center sm:p-4"
+      className="fixed inset-0 z-50 flex items-end justify-center bg-[#1B1C1A]/60 backdrop-blur-[2px] @min-[640px]:items-center @min-[640px]:p-4"
       onClick={onClose}
       role="dialog"
       aria-modal="true"
       aria-label={title}
     >
       <div
-        className="animate-slide-up flex max-h-[90vh] w-full max-w-[560px] flex-col rounded-t-[24px] bg-white p-5 sm:rounded-[24px]"
+        className="animate-slide-up flex max-h-[90vh] w-full max-w-[560px] flex-col rounded-t-[24px] bg-white p-5 @min-[640px]:rounded-[24px]"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between gap-3">

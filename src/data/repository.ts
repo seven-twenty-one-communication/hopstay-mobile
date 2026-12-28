@@ -12,6 +12,9 @@ export function createEmptyPersistedData(): PersistedAppData {
     partnerFocus: "UNSET",
     partnerVehicles: [],
     partnerGuides: [],
+    reviews: [],
+    messages: [],
+    blockedDatesByStay: {},
   };
 }
 
@@ -40,6 +43,12 @@ export const hopstayRepository = {
             : "UNSET",
         partnerVehicles: Array.isArray(parsed.partnerVehicles) ? parsed.partnerVehicles : [],
         partnerGuides: Array.isArray(parsed.partnerGuides) ? parsed.partnerGuides : [],
+        reviews: Array.isArray(parsed.reviews) ? parsed.reviews : [],
+        messages: Array.isArray(parsed.messages) ? parsed.messages : [],
+        blockedDatesByStay:
+          parsed.blockedDatesByStay && typeof parsed.blockedDatesByStay === "object"
+            ? parsed.blockedDatesByStay
+            : {},
       };
     } catch {
       return createEmptyPersistedData();

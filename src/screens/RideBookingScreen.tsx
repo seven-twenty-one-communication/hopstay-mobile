@@ -1,13 +1,29 @@
 import React, { useMemo, useState } from "react";
-import { ArrowLeft, Bike, Car, CheckCircle2, Home, ShieldCheck } from "lucide-react";
-import { VehicleEnquiryRecord } from "../models/types";
+import {
+  ArrowLeft,
+  Bike,
+  Car,
+  CheckCircle2,
+  FileText,
+  Home,
+  IdCard,
+  ShieldCheck,
+  Tag,
+} from "lucide-react";
+import { DlClass, PaymentMethod, VehicleEnquiryRecord } from "../models/types";
 import { useHopstay } from "../context/HopstayContext";
 import { PhotoFrame } from "../components/Media";
 import { YellowPlateBadge } from "../components/Cards";
 import {
+  DigiLockerKycSheet,
+  PaymentSheet,
+  TaxInvoiceModal,
+} from "../components/BookingModals";
+import {
   addDays,
   calculateRidePricing,
   daysBetween,
+  evaluateRidePromo,
   formatPassDate,
   formatPaiseInr,
   todayInIndia,
@@ -24,7 +40,17 @@ export function RideBookingScreen({
   pickupDate?: string;
   returnDate?: string;
 }) {
-  const { allVehicles, goBack, createRideBooking, selectTravellerTab } = useHopstay();
+  const {
+    data,
+    isSignedIn,
+    openAuth,
+    allVehicles,
+    goBack,
+    verifyDigiLockerKyc,
+    verifyDrivingLicence,
+    createRideBooking,
+    selectTravellerTab,
+  } = useHopstay();
 
   const initialVehicle = vehicleId ? allVehicles.find((v) => v.id === vehicleId) : undefined;
   const [group, setGroup] = useState<"TWO_WHEELER" | "CAR">(
@@ -55,6 +81,12 @@ export function RideBookingScreen({
     return 2;
   });
   const [note, setNote] = useState("");
+  const [promoInput, setPromoInput] = useState("");
+  const [appliedPromoCode, setAppliedPromoCode] = useState<string | null>(null);
+  const [promoFeedback, setPromoFeedback] = useState<{ ok: boolean; text: string } | null>(null);
+  const [showKycSheet, setShowKycSheet] = useState(false);
+  const [showPaymentSheet, setShowPaymentSheet] = useState(false);
+  const [showInvoice, setShowInvoice] = useState(false);
   const [confirmed, setConfirmed] = useState<VehicleEnquiryRecord | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -66,8 +98,48 @@ export function RideBookingScreen({
       )
     : null;
 
-  const handleSubmit = () => {
+  const activePromo = useMemo(() => {
+    if (!appliedPromoCode || !pricing) return null;
+    const res = evaluateRidePromo(appliedPromoCode, pricing.rentalAmountPaise);
+    return res.valid ? res : null;
+  }, [appliedPromoCode, pricing]);
+
+  const payablePaise = pricing
+    ? Math.max(0, pricing.rentalAmountPaise - (activePromo?.discountPaise ?? 0)) +
+      pricing.securityDepositPaise
+    : 0;
+
+  const requiredClass: DlClass = selectedVehicle?.vehicleType === "CAR" ? "LMV" : "MCWG";
+  const kycVerified = data.profile?.kycStatus === "VERIFIED_MASKED";
+  const dlClassMatched =
+    data.profile?.dlVerified &&
+    (data.profile.dlClass === "BOTH" || data.profile.dlClass === requiredClass);
+
+  const handleApplyPromo = (rawCode?: string) => {
+    if (!pricing) return;
+    const candidate = (rawCode ?? promoInput).trim().toUpperCase();
+    if (!candidate) {
+      setAppliedPromoCode(null);
+      setPromoFeedback(null);
+      return;
+    }
+    const res = evaluateRidePromo(candidate, pricing.rentalAmountPaise);
+    if (res.valid && res.code) {
+      setPromoInput(res.code);
+      setAppliedPromoCode(res.code);
+      setPromoFeedback({ ok: true, text: res.message });
+    } else {
+      setAppliedPromoCode(null);
+      setPromoFeedback({ ok: false, text: res.message });
+    }
+  };
+
+  const handleProceed = () => {
     if (!selectedVehicle) return;
+    if (!isSignedIn) {
+      openAuth();
+      return;
+    }
     if (!pickupDate || pickupDate < today) {
       setError("Pickup date must be today or later.");
       return;
@@ -77,17 +149,30 @@ export function RideBookingScreen({
       return;
     }
     setError(null);
+    if (!kycVerified || !dlClassMatched) {
+      setShowKycSheet(true);
+      return;
+    }
+    setShowPaymentSheet(true);
+  };
+
+  const handlePaid = (method: PaymentMethod) => {
+    if (!selectedVehicle) return;
+    setShowPaymentSheet(false);
     const created = createRideBooking({
       vehicle: selectedVehicle,
       pickupDate,
       daysCount,
       note: note.trim(),
+      promoCode: activePromo?.code ?? null,
+      discountPaise: activePromo?.discountPaise ?? 0,
+      paymentMethod: method,
     });
     if (created) setConfirmed(created);
   };
 
   return (
-    <div className="min-h-screen bg-[#FBF9F6] pb-28">
+    <div className="min-h-full bg-[#FBF9F6] pb-28">
       <header className="sticky top-0 z-30 border-b border-[#EAE2DE] bg-white/95 backdrop-blur-md">
         <div className="mx-auto flex h-14 w-full max-w-[680px] items-center justify-between gap-2 px-3">
           <button
@@ -216,15 +301,25 @@ export function RideBookingScreen({
               >
                 <div className="flex items-start justify-between gap-3">
                   <div>
-                    <span className="inline-flex items-center gap-1 rounded-full bg-[#FFF5E5] px-2.5 py-1 text-[11px] font-bold text-[#8A5200]">
-                      PENDING
+                    <span className="inline-flex items-center gap-1 rounded-full bg-[#AEEECB] px-2.5 py-1 text-[11px] font-bold text-[#316E52]">
+                      <CheckCircle2 className="h-3.5 w-3.5" />
+                      {confirmed.status}
                     </span>
-                    <h3 className="mt-2 font-display text-xl font-bold">Ride request submitted</h3>
-                    <p className="font-mono-tabular text-xs text-white/75">{confirmed.bookingRef}</p>
+                    <h3 className="mt-2 font-display text-xl font-bold">Ride confirmed!</h3>
+                    <p className="font-mono-tabular text-xs text-white/75">
+                      {confirmed.bookingRef}
+                      {confirmed.paymentRef ? ` · ${confirmed.paymentRef}` : ""}
+                    </p>
+                    {confirmed.dlMaskedRef ? (
+                      <p className="mt-1 inline-flex items-center gap-1 font-mono-tabular text-[11px] text-[#AEEECB]">
+                        <IdCard className="h-3.5 w-3.5" />
+                        DL verified · {confirmed.dlMaskedRef}
+                      </p>
+                    ) : null}
                   </div>
                   <div className="rounded-[10px] bg-[#FDE047] px-3 py-2 text-center text-[#1B1C1A]">
                     <p className="text-[10px] font-semibold uppercase tracking-wide">Handover OTP</p>
-                    <p className="font-mono-tabular text-lg font-bold leading-none mt-0.5">
+                    <p className="mt-0.5 font-mono-tabular text-lg font-bold leading-none">
                       {confirmed.handoverOtp}
                     </p>
                   </div>
@@ -238,7 +333,7 @@ export function RideBookingScreen({
                     </p>
                   </div>
                   <div className="text-right">
-                    <p className="text-white/65">Total + Deposit</p>
+                    <p className="text-white/65">Paid (Rental + Deposit)</p>
                     <p className="font-mono-tabular font-semibold">
                       {formatPaiseInr(confirmed.totalAmountPaise)} +{" "}
                       {formatPaiseInr(confirmed.securityDepositPaise)}
@@ -246,13 +341,23 @@ export function RideBookingScreen({
                   </div>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={() => selectTravellerTab("trips")}
-                  className="min-h-[48px] w-full rounded-full bg-[#A6331B] px-6 text-sm font-semibold text-white hover:bg-[#C84B31]"
-                >
-                  View ride pass in Trips
-                </button>
+                <div className="grid grid-cols-2 gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setShowInvoice(true)}
+                    className="inline-flex min-h-[46px] items-center justify-center gap-1.5 rounded-full border border-white/25 px-4 text-xs font-semibold text-white hover:bg-white/10"
+                  >
+                    <FileText className="h-4 w-4" />
+                    Tax Invoice
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => selectTravellerTab("trips")}
+                    className="min-h-[46px] rounded-full bg-[#A6331B] px-4 text-xs font-semibold text-white hover:bg-[#C84B31]"
+                  >
+                    View in Trips
+                  </button>
+                </div>
               </div>
             ) : (
               <>
@@ -262,7 +367,7 @@ export function RideBookingScreen({
                     Pickup & duration
                   </h3>
 
-                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <div className="grid grid-cols-1 gap-4 @min-[640px]:grid-cols-2">
                     <label className="space-y-1.5 text-sm">
                       <span className="font-medium text-[#1B1C1A]">Pickup date</span>
                       <input
@@ -302,11 +407,96 @@ export function RideBookingScreen({
                   </label>
                 </section>
 
+                {/* Mandatory DigiLocker + Driving Licence Gate */}
+                <section className="rounded-[16px] border border-[#E0BFB9] bg-white p-4">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="flex items-start gap-3">
+                      <span
+                        className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full ${
+                          kycVerified && dlClassMatched
+                            ? "bg-[#AEEECB] text-[#2C694E]"
+                            : "bg-[#FDE047] text-[#1B1C1A]"
+                        }`}
+                      >
+                        <IdCard className="h-5 w-5" />
+                      </span>
+                      <div>
+                        <h3 className="font-display text-sm font-bold text-[#1B1C1A]">
+                          DigiLocker KYC & {requiredClass === "LMV" ? "4-Wheeler" : "2-Wheeler"} DL required
+                        </h3>
+                        <p className="mt-0.5 text-xs leading-relaxed text-[#58413C]">
+                          Required by Indian commercial rental laws. Masked verification status only.
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => (isSignedIn ? setShowKycSheet(true) : openAuth())}
+                      className={`min-h-[38px] shrink-0 rounded-full px-3.5 text-xs font-semibold ${
+                        kycVerified && dlClassMatched
+                          ? "bg-[#2C694E] text-white"
+                          : "bg-[#1B1C1A] text-white"
+                      }`}
+                    >
+                      {kycVerified && dlClassMatched ? "Verified" : "Verify"}
+                    </button>
+                  </div>
+                  {kycVerified && data.profile?.dlVerified ? (
+                    <p className="mt-2 font-mono-tabular text-xs font-medium text-[#316E52]">
+                      KYC: {data.profile.kycMaskedRef} · DL: {data.profile.dlMaskedRef} ({data.profile.dlClass})
+                    </p>
+                  ) : null}
+                </section>
+
+                {/* Promo Code */}
+                <section className="space-y-2.5 rounded-[16px] border border-[#E0BFB9] bg-white p-4">
+                  <div className="flex items-center gap-1.5">
+                    <Tag className="h-4 w-4 text-[#A6331B]" />
+                    <h3 className="font-display text-sm font-bold text-[#1B1C1A]">Promo code</h3>
+                  </div>
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      value={promoInput}
+                      onChange={(e) => setPromoInput(e.target.value.toUpperCase())}
+                      placeholder="RIDE10"
+                      className="h-11 flex-1 rounded-[12px] border border-[#E0BFB9] bg-[#FBF9F6] px-3 font-mono-tabular text-xs uppercase text-[#1B1C1A] outline-none focus:border-[#A6331B]"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => handleApplyPromo()}
+                      className="min-h-[44px] rounded-full bg-[#1B1C1A] px-5 text-xs font-semibold text-white"
+                    >
+                      Apply
+                    </button>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => handleApplyPromo("RIDE10")}
+                    className={`rounded-full border px-2.5 py-1 font-mono-tabular text-[11px] font-semibold ${
+                      activePromo?.code === "RIDE10"
+                        ? "border-[#2C694E] bg-[#AEEECB] text-[#316E52]"
+                        : "border-[#E0BFB9] bg-[#F5F3F0] text-[#58413C]"
+                    }`}
+                  >
+                    RIDE10 · 10% off (max ₹300)
+                  </button>
+                  {promoFeedback ? (
+                    <p
+                      className={`text-xs font-medium ${
+                        promoFeedback.ok ? "text-[#316E52]" : "text-[#BA1A1A]"
+                      }`}
+                    >
+                      {promoFeedback.text}
+                    </p>
+                  ) : null}
+                </section>
+
                 {/* Live Total + Security Deposit in Paise */}
                 {pricing ? (
                   <section className="space-y-2.5 rounded-[16px] border border-[#E0BFB9] bg-white p-4">
                     <h3 className="font-display text-base font-bold text-[#1B1C1A]">
-                      Fare summary (integer paise)
+                      Fare summary
                     </h3>
                     <div className="flex justify-between text-sm text-[#58413C]">
                       <span>
@@ -317,6 +507,14 @@ export function RideBookingScreen({
                         {formatPaiseInr(pricing.rentalAmountPaise)}
                       </span>
                     </div>
+                    {activePromo ? (
+                      <div className="flex justify-between text-sm text-[#316E52]">
+                        <span>Promo ({activePromo.code})</span>
+                        <span className="font-mono-tabular font-semibold">
+                          -{formatPaiseInr(activePromo.discountPaise)}
+                        </span>
+                      </div>
+                    ) : null}
                     <div className="flex justify-between text-sm text-[#58413C]">
                       <span>Refundable security deposit</span>
                       <span className="font-mono-tabular font-semibold text-[#1B1C1A]">
@@ -325,13 +523,14 @@ export function RideBookingScreen({
                     </div>
                     <div className="flex justify-between border-t border-[#EAE2DE] pt-2.5 text-base font-bold text-[#1B1C1A]">
                       <span>Total payable</span>
-                      <span className="font-mono-tabular">
-                        {formatPaiseInr(pricing.payableNowPaise)}
-                      </span>
+                      <span className="font-mono-tabular">{formatPaiseInr(payablePaise)}</span>
                     </div>
                     <p className="flex items-center gap-1.5 text-xs text-[#316E52]">
                       <CheckCircle2 className="h-3.5 w-3.5 text-[#2C694E]" />
-                      Return date: <span className="font-mono-tabular font-semibold">{formatPassDate(addDays(pickupDate, pricing.daysCount))}</span>
+                      Return date:{" "}
+                      <span className="font-mono-tabular font-semibold">
+                        {formatPassDate(addDays(pickupDate, pricing.daysCount))}
+                      </span>
                     </p>
                   </section>
                 ) : null}
@@ -356,21 +555,54 @@ export function RideBookingScreen({
           <div className="mx-auto flex min-h-[76px] w-full max-w-[680px] items-center justify-between gap-4 px-4 py-2.5">
             <div>
               <p className="font-mono-tabular text-lg font-bold text-[#1B1C1A]">
-                {formatPaiseInr(pricing.payableNowPaise)}
+                {formatPaiseInr(payablePaise)}
               </p>
-              <p className="text-xs text-[#58413C]">Includes refundable deposit</p>
+              <p className="text-xs text-[#58413C]">
+                {kycVerified && dlClassMatched ? "Includes refundable deposit" : "KYC + DL next"}
+              </p>
             </div>
             <button
               type="button"
               data-testid="ride-submit-btn"
-              onClick={handleSubmit}
+              onClick={handleProceed}
               className="min-h-[48px] shrink-0 rounded-full bg-[#A6331B] px-6 text-sm font-semibold text-white hover:bg-[#C84B31]"
             >
-              Request ride
+              {kycVerified && dlClassMatched ? "Pay & Book Ride" : "Verify & Book"}
             </button>
           </div>
         </div>
       ) : null}
+
+      {showKycSheet && selectedVehicle ? (
+        <DigiLockerKycSheet
+          requireDrivingLicence
+          requiredVehicleClass={requiredClass}
+          initialKycVerified={kycVerified}
+          initialDlVerified={dlClassMatched}
+          onClose={() => setShowKycSheet(false)}
+          onComplete={({ docType, kycMaskedRef, dlMaskedRef, dlClass }) => {
+            if (!kycVerified) verifyDigiLockerKyc(docType, kycMaskedRef);
+            if (dlMaskedRef && dlClass) verifyDrivingLicence(dlMaskedRef, dlClass);
+            setShowKycSheet(false);
+            setShowPaymentSheet(true);
+          }}
+        />
+      ) : null}
+
+      {showPaymentSheet && selectedVehicle ? (
+        <PaymentSheet
+          title={selectedVehicle.title}
+          subtitle={`${formatPassDate(pickupDate)} → ${formatPassDate(addDays(pickupDate, daysCount))} · incl. refundable deposit`}
+          amountPaise={payablePaise}
+          onClose={() => setShowPaymentSheet(false)}
+          onPaid={handlePaid}
+        />
+      ) : null}
+
+      {showInvoice && confirmed ? (
+        <TaxInvoiceModal rideBooking={confirmed} onClose={() => setShowInvoice(false)} />
+      ) : null}
     </div>
   );
 }
+

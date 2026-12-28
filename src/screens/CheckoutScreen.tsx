@@ -1,12 +1,26 @@
 import React, { useMemo, useState } from "react";
-import { ArrowLeft, CheckCircle2, Lock, ShieldCheck } from "lucide-react";
-import { BookingRecord } from "../models/types";
+import {
+  AlertTriangle,
+  ArrowLeft,
+  CheckCircle2,
+  FileText,
+  Lock,
+  ShieldCheck,
+  Tag,
+} from "lucide-react";
+import { BookingRecord, PaymentMethod } from "../models/types";
 import { useHopstay } from "../context/HopstayContext";
 import { PhotoFrame } from "../components/Media";
+import {
+  DigiLockerKycSheet,
+  PaymentSheet,
+  TaxInvoiceModal,
+} from "../components/BookingModals";
 import {
   addDays,
   calculateStayPricing,
   daysBetween,
+  evaluateStayPromo,
   formatPassDate,
   formatPaiseInr,
   todayInIndia,
@@ -23,7 +37,17 @@ export function CheckoutScreen({
   checkOut?: string;
   guests?: number;
 }) {
-  const { allStays, goBack, createStayBooking, selectTravellerTab } = useHopstay();
+  const {
+    data,
+    isSignedIn,
+    openAuth,
+    allStays,
+    goBack,
+    isStayDateConflict,
+    verifyDigiLockerKyc,
+    createStayBooking,
+    selectTravellerTab,
+  } = useHopstay();
   const stay = allStays.find((s) => s.id === stayId);
 
   const today = todayInIndia();
@@ -36,9 +60,16 @@ export function CheckoutScreen({
       : addDays(today, 4),
   );
   const [guests, setGuests] = useState(initialGuests ?? 2);
-  const [digilockerVerified, setDigilockerVerified] = useState(false);
+  const [promoInput, setPromoInput] = useState("");
+  const [appliedPromoCode, setAppliedPromoCode] = useState<string | null>(null);
+  const [promoFeedback, setPromoFeedback] = useState<{ ok: boolean; text: string } | null>(null);
+  const [showKycSheet, setShowKycSheet] = useState(false);
+  const [showPaymentSheet, setShowPaymentSheet] = useState(false);
+  const [showInvoice, setShowInvoice] = useState(false);
   const [confirmed, setConfirmed] = useState<BookingRecord | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  const kycVerified = data.profile?.kycStatus === "VERIFIED_MASKED";
 
   const nights = useMemo(() => Math.max(0, daysBetween(checkIn, checkOut)), [checkIn, checkOut]);
   const pricing = useMemo(
@@ -49,9 +80,24 @@ export function CheckoutScreen({
     [nights, stay],
   );
 
+  const dateConflict = useMemo(
+    () => (stay && nights > 0 ? isStayDateConflict(stay.id, checkIn, checkOut) : { conflict: false, reason: "" }),
+    [checkIn, checkOut, isStayDateConflict, nights, stay],
+  );
+
+  const activePromo = useMemo(() => {
+    if (!appliedPromoCode || !pricing) return null;
+    const res = evaluateStayPromo(appliedPromoCode, pricing.baseAmountPaise, pricing.nights);
+    return res.valid ? res : null;
+  }, [appliedPromoCode, pricing]);
+
+  const payablePaise = pricing
+    ? Math.max(0, pricing.totalAmountPaise - (activePromo?.discountPaise ?? 0))
+    : 0;
+
   if (!stay) {
     return (
-      <div className="flex min-h-screen flex-col items-center justify-center bg-[#FBF9F6] p-6 text-center">
+      <div className="flex min-h-full flex-col items-center justify-center bg-[#FBF9F6] p-6 text-center">
         <p className="font-display text-lg font-bold text-[#1B1C1A]">Stay unavailable</p>
         <button
           type="button"
@@ -64,7 +110,30 @@ export function CheckoutScreen({
     );
   }
 
-  const handleConfirm = () => {
+  const handleApplyPromo = (rawCode?: string) => {
+    if (!pricing) return;
+    const candidate = (rawCode ?? promoInput).trim().toUpperCase();
+    if (!candidate) {
+      setAppliedPromoCode(null);
+      setPromoFeedback(null);
+      return;
+    }
+    const res = evaluateStayPromo(candidate, pricing.baseAmountPaise, pricing.nights);
+    if (res.valid && res.code) {
+      setPromoInput(res.code);
+      setAppliedPromoCode(res.code);
+      setPromoFeedback({ ok: true, text: res.message });
+    } else {
+      setAppliedPromoCode(null);
+      setPromoFeedback({ ok: false, text: res.message });
+    }
+  };
+
+  const handleProceed = () => {
+    if (!isSignedIn) {
+      openAuth();
+      return;
+    }
     if (checkIn < today) {
       setError("Check-in date cannot be in the past.");
       return;
@@ -77,19 +146,35 @@ export function CheckoutScreen({
       setError(`Guest count must be between 1 and ${stay.maxGuests}.`);
       return;
     }
+    if (dateConflict.conflict) {
+      setError(dateConflict.reason || "Selected dates are unavailable.");
+      return;
+    }
     setError(null);
+    if (!kycVerified) {
+      setShowKycSheet(true);
+      return;
+    }
+    setShowPaymentSheet(true);
+  };
+
+  const handlePaid = (method: PaymentMethod) => {
+    setShowPaymentSheet(false);
     const created = createStayBooking({
       stay,
       checkInDate: checkIn,
       checkOutDate: checkOut,
       guestsCount: guests,
-      digilockerVerified,
+      digilockerVerified: true,
+      promoCode: activePromo?.code ?? null,
+      discountPaise: activePromo?.discountPaise ?? 0,
+      paymentMethod: method,
     });
     if (created) setConfirmed(created);
   };
 
   return (
-    <div className="min-h-screen bg-[#FBF9F6] pb-28">
+    <div className="min-h-full bg-[#FBF9F6] pb-28">
       <header className="sticky top-0 z-30 border-b border-[#EAE2DE] bg-white/95 backdrop-blur-md">
         <div className="mx-auto flex h-14 w-full max-w-[680px] items-center justify-between gap-2 px-3">
           <button
@@ -130,37 +215,70 @@ export function CheckoutScreen({
             data-testid="stay-booking-confirmed"
             className="space-y-4 rounded-[20px] bg-[#1B1C1A] p-5 text-white"
           >
-            <span className="inline-flex items-center gap-1 rounded-full bg-[#AEEECB] px-2.5 py-1 text-[11px] font-bold text-[#316E52]">
-              <CheckCircle2 className="h-3.5 w-3.5" />
-              CONFIRMED
-            </span>
+            <div className="flex items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1 rounded-full bg-[#AEEECB] px-2.5 py-1 text-[11px] font-bold text-[#316E52]">
+                <CheckCircle2 className="h-3.5 w-3.5" />
+                CONFIRMED
+              </span>
+              {confirmed.paymentRef ? (
+                <span className="font-mono-tabular text-[11px] text-white/75">
+                  {confirmed.paymentRef}
+                </span>
+              ) : null}
+            </div>
             <div>
               <h3 className="font-display text-2xl font-bold">You're booked!</h3>
               <p className="mt-0.5 font-mono-tabular text-sm text-white/80">
                 {confirmed.bookingRef} · {formatPassDate(confirmed.checkInDate)} →{" "}
                 {formatPassDate(confirmed.checkOutDate)}
               </p>
+              {confirmed.digilockerMaskedRef ? (
+                <p className="mt-1 inline-flex items-center gap-1 font-mono-tabular text-[11px] text-[#AEEECB]">
+                  <ShieldCheck className="h-3.5 w-3.5" />
+                  DigiLocker verified · {confirmed.digilockerMaskedRef}
+                </p>
+              ) : null}
             </div>
-            <div className="flex justify-between border-t border-white/15 pt-3 text-sm">
-              <span className="text-white/75">Total paid ({confirmed.nights} nights)</span>
-              <span className="font-mono-tabular font-bold">
-                {formatPaiseInr(confirmed.totalAmountPaise)}
-              </span>
+            <div className="space-y-1 border-t border-white/15 pt-3 text-sm">
+              {confirmed.discountPaise ? (
+                <div className="flex justify-between text-xs text-[#AEEECB]">
+                  <span>Promo ({confirmed.promoCode})</span>
+                  <span className="font-mono-tabular">
+                    -{formatPaiseInr(confirmed.discountPaise)}
+                  </span>
+                </div>
+              ) : null}
+              <div className="flex justify-between">
+                <span className="text-white/75">Total paid ({confirmed.nights} nights)</span>
+                <span className="font-mono-tabular font-bold">
+                  {formatPaiseInr(confirmed.totalAmountPaise)}
+                </span>
+              </div>
             </div>
-            <button
-              type="button"
-              onClick={() => selectTravellerTab("trips")}
-              className="min-h-[48px] w-full rounded-full bg-[#A6331B] px-6 text-sm font-semibold text-white hover:bg-[#C84B31]"
-            >
-              View travel pass in Trips
-            </button>
+            <div className="grid grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                onClick={() => setShowInvoice(true)}
+                className="inline-flex min-h-[46px] items-center justify-center gap-1.5 rounded-full border border-white/25 px-4 text-xs font-semibold text-white hover:bg-white/10"
+              >
+                <FileText className="h-4 w-4" />
+                GST Invoice
+              </button>
+              <button
+                type="button"
+                onClick={() => selectTravellerTab("trips")}
+                className="min-h-[46px] rounded-full bg-[#A6331B] px-4 text-xs font-semibold text-white hover:bg-[#C84B31]"
+              >
+                View in Trips
+              </button>
+            </div>
           </div>
         ) : (
           <>
             {/* Schedule inputs */}
             <section className="space-y-4 rounded-[16px] border border-[#E0BFB9] bg-white p-4">
               <h3 className="font-display text-base font-bold text-[#1B1C1A]">Your trip</h3>
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div className="grid grid-cols-1 gap-4 @min-[640px]:grid-cols-2">
                 <label className="space-y-1.5 text-sm">
                   <span className="font-medium text-[#1B1C1A]">Check-in</span>
                   <input
@@ -182,6 +300,12 @@ export function CheckoutScreen({
                   />
                 </label>
               </div>
+              {dateConflict.conflict ? (
+                <div className="flex items-start gap-2 rounded-[12px] bg-[#FFDAD6] px-3 py-2.5 text-xs font-medium text-[#BA1A1A]">
+                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                  <span>{dateConflict.reason}</span>
+                </div>
+              ) : null}
               <label className="block space-y-1.5 text-sm">
                 <span className="font-medium text-[#1B1C1A]">
                   Guests (max {stay.maxGuests})
@@ -201,38 +325,91 @@ export function CheckoutScreen({
               </label>
             </section>
 
-            {/* DigiLocker KYC placeholder hook */}
+            {/* Mandatory DigiLocker KYC Gate */}
             <section className="rounded-[16px] border border-[#E0BFB9] bg-white p-4">
               <div className="flex items-start justify-between gap-3">
                 <div className="flex items-start gap-3">
-                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#AEEECB] text-[#2C694E]">
+                  <span
+                    className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full ${
+                      kycVerified ? "bg-[#AEEECB] text-[#2C694E]" : "bg-[#FDDBD4] text-[#A6331B]"
+                    }`}
+                  >
                     <ShieldCheck className="h-5 w-5" />
                   </span>
                   <div>
                     <h3 className="font-display text-sm font-bold text-[#1B1C1A]">
-                      Optional DigiLocker KYC check
+                      DigiLocker KYC required
                     </h3>
                     <p className="mt-0.5 text-xs leading-relaxed text-[#58413C]">
-                      Faster check-in without uploading paper IDs. Hopstay stores masked
-                      verification status only — never raw Aadhaar numbers.
+                      Mandatory before confirming any stay in India. Hopstay stores masked status
+                      only — never raw Aadhaar numbers.
                     </p>
                   </div>
                 </div>
                 <button
                   type="button"
-                  onClick={() => setDigilockerVerified((v) => !v)}
+                  onClick={() => (isSignedIn ? setShowKycSheet(true) : openAuth())}
                   className={`min-h-[38px] shrink-0 rounded-full px-3.5 text-xs font-semibold transition-colors ${
-                    digilockerVerified
+                    kycVerified
                       ? "bg-[#2C694E] text-white"
-                      : "border border-[#E0BFB9] bg-[#FBF9F6] text-[#1B1C1A]"
+                      : "bg-[#1B1C1A] text-white"
                   }`}
                 >
-                  {digilockerVerified ? "Verified" : "Link ID"}
+                  {kycVerified ? "Verified" : "Verify now"}
                 </button>
               </div>
-              {digilockerVerified ? (
+              {kycVerified && data.profile?.kycMaskedRef ? (
                 <p className="mt-2 font-mono-tabular text-xs font-medium text-[#316E52]">
-                  Status: VERIFIED_MASKED · Ref: DL-XXXX-4821
+                  Status: VERIFIED_MASKED · Ref: {data.profile.kycMaskedRef}
+                </p>
+              ) : null}
+            </section>
+
+            {/* Promo code section */}
+            <section className="space-y-2.5 rounded-[16px] border border-[#E0BFB9] bg-white p-4">
+              <div className="flex items-center gap-1.5">
+                <Tag className="h-4 w-4 text-[#A6331B]" />
+                <h3 className="font-display text-sm font-bold text-[#1B1C1A]">Promo code</h3>
+              </div>
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  value={promoInput}
+                  onChange={(e) => setPromoInput(e.target.value.toUpperCase())}
+                  placeholder="HOPFIRST or STAYWEEK"
+                  className="h-11 flex-1 rounded-[12px] border border-[#E0BFB9] bg-[#FBF9F6] px-3 font-mono-tabular text-xs uppercase text-[#1B1C1A] outline-none focus:border-[#A6331B]"
+                />
+                <button
+                  type="button"
+                  onClick={() => handleApplyPromo()}
+                  className="min-h-[44px] rounded-full bg-[#1B1C1A] px-5 text-xs font-semibold text-white"
+                >
+                  Apply
+                </button>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {(["HOPFIRST", "STAYWEEK"] as const).map((code) => (
+                  <button
+                    key={code}
+                    type="button"
+                    onClick={() => handleApplyPromo(code)}
+                    className={`rounded-full border px-2.5 py-1 font-mono-tabular text-[11px] font-semibold ${
+                      activePromo?.code === code
+                        ? "border-[#2C694E] bg-[#AEEECB] text-[#316E52]"
+                        : "border-[#E0BFB9] bg-[#F5F3F0] text-[#58413C]"
+                    }`}
+                  >
+                    {code}
+                  </button>
+                ))}
+              </div>
+              {promoFeedback ? (
+                <p
+                  className={`text-xs font-medium ${
+                    promoFeedback.ok ? "text-[#316E52]" : "text-[#BA1A1A]"
+                  }`}
+                >
+                  {promoFeedback.text}
                 </p>
               ) : null}
             </section>
@@ -256,14 +433,21 @@ export function CheckoutScreen({
                   label={`GST (${pricing.gstRatePercent}% slab)`}
                   value={formatPaiseInr(pricing.gstPaise)}
                 />
+                {activePromo ? (
+                  <div className="flex items-center justify-between gap-2 text-sm text-[#316E52]">
+                    <span>Promo ({activePromo.code})</span>
+                    <span className="font-mono-tabular font-semibold">
+                      -{formatPaiseInr(activePromo.discountPaise)}
+                    </span>
+                  </div>
+                ) : null}
                 <div className="flex justify-between border-t border-[#EAE2DE] pt-3 text-base font-bold text-[#1B1C1A]">
                   <span>Total (INR)</span>
-                  <span className="font-mono-tabular">
-                    {formatPaiseInr(pricing.totalAmountPaise)}
-                  </span>
+                  <span className="font-mono-tabular">{formatPaiseInr(payablePaise)}</span>
                 </div>
                 <p className="text-[11px] text-[#58413C]">
-                  Slab rule: 12% GST for nightly tariff ≤ ₹7,500 · 18% GST above ₹7,500.
+                  Slab rule: 12% GST for nightly tariff ≤ ₹7,500 · 18% GST above ₹7,500. Free
+                  cancellation 48+ hrs before check-in.
                 </p>
               </section>
             ) : null}
@@ -282,22 +466,51 @@ export function CheckoutScreen({
           <div className="mx-auto flex min-h-[76px] w-full max-w-[680px] items-center justify-between gap-4 px-4 py-2.5">
             <div>
               <p className="font-mono-tabular text-lg font-bold text-[#1B1C1A]">
-                {formatPaiseInr(pricing.totalAmountPaise)}
+                {formatPaiseInr(payablePaise)}
               </p>
               <p className="text-xs text-[#58413C]">
-                {pricing.nights} night{pricing.nights === 1 ? "" : "s"} · incl. GST
+                {pricing.nights} night{pricing.nights === 1 ? "" : "s"} ·{" "}
+                {kycVerified ? "incl. GST" : "KYC next"}
               </p>
             </div>
             <button
               type="button"
               data-testid="checkout-confirm-btn"
-              onClick={handleConfirm}
-              className="min-h-[48px] shrink-0 rounded-full bg-[#A6331B] px-6 text-sm font-semibold text-white hover:bg-[#C84B31]"
+              disabled={dateConflict.conflict}
+              onClick={handleProceed}
+              className="min-h-[48px] shrink-0 rounded-full bg-[#A6331B] px-6 text-sm font-semibold text-white hover:bg-[#C84B31] disabled:opacity-50"
             >
-              Confirm booking
+              {kycVerified ? "Proceed to Pay" : "Verify & Pay"}
             </button>
           </div>
         </div>
+      ) : null}
+
+      {showKycSheet ? (
+        <DigiLockerKycSheet
+          requireDrivingLicence={false}
+          initialKycVerified={kycVerified}
+          onClose={() => setShowKycSheet(false)}
+          onComplete={({ docType, kycMaskedRef }) => {
+            verifyDigiLockerKyc(docType, kycMaskedRef);
+            setShowKycSheet(false);
+            setShowPaymentSheet(true);
+          }}
+        />
+      ) : null}
+
+      {showPaymentSheet && pricing ? (
+        <PaymentSheet
+          title={stay.title}
+          subtitle={`${formatPassDate(checkIn)} → ${formatPassDate(checkOut)} · ${guests} guest${guests === 1 ? "" : "s"}`}
+          amountPaise={payablePaise}
+          onClose={() => setShowPaymentSheet(false)}
+          onPaid={handlePaid}
+        />
+      ) : null}
+
+      {showInvoice && confirmed ? (
+        <TaxInvoiceModal stayBooking={confirmed} onClose={() => setShowInvoice(false)} />
       ) : null}
     </div>
   );
@@ -311,3 +524,4 @@ function Row({ label, value }: { label: string; value: string }) {
     </div>
   );
 }
+

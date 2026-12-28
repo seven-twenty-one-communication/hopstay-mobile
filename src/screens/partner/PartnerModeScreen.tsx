@@ -1,14 +1,17 @@
 import React, { useState } from "react";
 import {
   Bike,
+  CalendarX2,
   Compass,
   Edit3,
   Home,
   LogOut,
+  MessageSquare,
   Pause,
   Play,
   Plus,
   Trash2,
+  X,
 } from "lucide-react";
 import {
   HostListingRecord,
@@ -21,7 +24,8 @@ import { useHopstay } from "../../context/HopstayContext";
 import { PhotoFrame } from "../../components/Media";
 import { YellowPlateBadge } from "../../components/Cards";
 import { ConfirmDialog } from "../../components/Navigation";
-import { formatPassDate, formatPaiseInr } from "../../utils/money";
+import { ChatModal } from "../../components/BookingModals";
+import { addDays, formatPassDate, formatPaiseInr, formatShortDate, todayInIndia } from "../../utils/money";
 import { GuideFormSheet, RideWizardSheet, StayWizardSheet } from "./PartnerWizards";
 
 export function PartnerModeScreen() {
@@ -44,6 +48,8 @@ export function PartnerModeScreen() {
     deletePartnerGuide,
     updateStayBookingStatus,
     updateRideBookingStatus,
+    toggleBlockedDate,
+    sendChatMessage,
   } = useHopstay();
 
   const [changingFocus, setChangingFocus] = useState(false);
@@ -65,10 +71,33 @@ export function PartnerModeScreen() {
     confirmLabel: string;
     onConfirm: () => void;
   } | null>(null);
+  const [calendarStay, setCalendarStay] = useState<HostListingRecord | null>(null);
+  const [chatTarget, setChatTarget] = useState<{ threadId: string; subjectTitle: string } | null>(null);
 
   const liveStaysCount = data.hostListings.filter((s) => s.status === "LIVE").length;
   const liveRidesCount = data.partnerVehicles.filter((v) => v.status === "LIVE").length;
   const totalBookingsCount = data.bookings.length + data.vehicleEnquiries.length;
+
+  const threadsMap = new Map<string, { threadId: string; subjectTitle: string; lastText: string; count: number; lastAt: string }>();
+  data.messages.forEach((m) => {
+    const existing = threadsMap.get(m.threadId);
+    if (!existing) {
+      threadsMap.set(m.threadId, {
+        threadId: m.threadId,
+        subjectTitle: m.subjectTitle,
+        lastText: m.text,
+        count: 1,
+        lastAt: m.createdAt,
+      });
+    } else {
+      existing.count += 1;
+      if (m.createdAt >= existing.lastAt) {
+        existing.lastAt = m.createdAt;
+        existing.lastText = m.text;
+      }
+    }
+  });
+  const threads = Array.from(threadsMap.values()).sort((a, b) => b.lastAt.localeCompare(a.lastAt));
 
   const stayLookup = new Map<string, string>();
   allStays.forEach((s) => stayLookup.set(s.id, s.title));
@@ -81,6 +110,7 @@ export function PartnerModeScreen() {
     { key: "RIDES", label: "Rides", count: data.partnerVehicles.length },
     { key: "EXPLORE", label: "Explore", count: data.partnerGuides.length },
     { key: "BOOKINGS", label: "Bookings", count: totalBookingsCount },
+    { key: "MESSAGES", label: "Messages", count: threads.length },
   ];
 
   const handleSelectFocus = (focus: PartnerFocus) => {
@@ -89,7 +119,7 @@ export function PartnerModeScreen() {
   };
 
   return (
-    <div className="min-h-screen bg-[#FBF9F6] pb-16">
+    <div className="min-h-full bg-[#FBF9F6] pb-16">
       {/* #1B1C1A Dedicated Partner Mode Header */}
       <header className="bg-[#1B1C1A] text-white">
         <div className="mx-auto w-full max-w-[960px] space-y-4 px-4 py-5">
@@ -171,7 +201,7 @@ export function PartnerModeScreen() {
               </p>
             </div>
 
-            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+            <div className="grid grid-cols-1 gap-2.5 @min-[640px]:grid-cols-3">
               <button
                 type="button"
                 onClick={() => handleSelectFocus("STAYS")}
@@ -262,7 +292,7 @@ export function PartnerModeScreen() {
                 onAction={() => setStayWizard({ open: true })}
               />
             ) : (
-              <div className="grid grid-cols-1 gap-4 min-[640px]:grid-cols-2">
+              <div className="grid grid-cols-1 gap-4 @min-[640px]:grid-cols-2">
                 {data.hostListings.map((stay) => (
                   <article
                     key={stay.id}
@@ -296,16 +326,26 @@ export function PartnerModeScreen() {
                       </div>
                     </div>
 
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setRideWizard({ open: true, preLinkedStayId: stay.id })
-                      }
-                      className="inline-flex min-h-[40px] w-full items-center justify-center gap-1.5 rounded-[10px] bg-[#2C694E]/10 text-xs font-semibold text-[#2C694E] hover:bg-[#2C694E]/15"
-                    >
-                      <Plus className="h-3.5 w-3.5" />
-                      Attach ride to this stay
-                    </button>
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setRideWizard({ open: true, preLinkedStayId: stay.id })
+                        }
+                        className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-[10px] bg-[#2C694E]/10 text-xs font-semibold text-[#2C694E] hover:bg-[#2C694E]/15"
+                      >
+                        <Plus className="h-3.5 w-3.5" />
+                        Attach ride
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setCalendarStay(stay)}
+                        className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-[10px] bg-[#F5F3F0] text-xs font-semibold text-[#1B1C1A] hover:bg-[#EAE2DE]"
+                      >
+                        <CalendarX2 className="h-3.5 w-3.5" />
+                        Blocked ({(data.blockedDatesByStay[stay.id] ?? []).length})
+                      </button>
+                    </div>
 
                     <div className="grid grid-cols-3 gap-2 border-t border-[#EAE2DE] pt-3">
                       <button
@@ -377,7 +417,7 @@ export function PartnerModeScreen() {
                 onAction={() => setRideWizard({ open: true })}
               />
             ) : (
-              <div className="grid grid-cols-1 gap-4 min-[640px]:grid-cols-2">
+              <div className="grid grid-cols-1 gap-4 @min-[640px]:grid-cols-2">
                 {data.partnerVehicles.map((vehicle) => {
                   const linkedTitle = vehicle.linkedStayId
                     ? stayLookup.get(vehicle.linkedStayId) ?? "Linked stay"
@@ -489,7 +529,7 @@ export function PartnerModeScreen() {
                 onAction={() => setGuideSheet({ open: true })}
               />
             ) : (
-              <div className="grid grid-cols-1 gap-4 min-[640px]:grid-cols-2">
+              <div className="grid grid-cols-1 gap-4 @min-[640px]:grid-cols-2">
                 {data.partnerGuides.map((guide) => (
                   <article
                     key={guide.id}
@@ -627,6 +667,19 @@ export function PartnerModeScreen() {
                           >
                             Cancel
                           </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setChatTarget({
+                                threadId: `booking_${b.id}`,
+                                subjectTitle: b.propertyTitle,
+                              })
+                            }
+                            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full border border-[#E0BFB9] px-3.5 text-xs font-semibold text-[#1B1C1A]"
+                          >
+                            <MessageSquare className="h-3.5 w-3.5" />
+                            Message
+                          </button>
                         </div>
                       </article>
                     ))
@@ -678,10 +731,58 @@ export function PartnerModeScreen() {
                           >
                             Cancel
                           </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setChatTarget({
+                                threadId: `booking_${e.id}`,
+                                subjectTitle: e.vehicleTitle,
+                              })
+                            }
+                            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full border border-[#E0BFB9] px-3.5 text-xs font-semibold text-[#1B1C1A]"
+                          >
+                            <MessageSquare className="h-3.5 w-3.5" />
+                            Message
+                          </button>
                         </div>
                       </article>
                     ))
                   : null}
+              </div>
+            )}
+          </section>
+        ) : null}
+
+        {/* MESSAGES TAB */}
+        {partnerTab === "MESSAGES" ? (
+          <section className="space-y-4">
+            <h2 className="font-display text-lg font-bold text-[#1B1C1A]">Guest messages</h2>
+            {threads.length === 0 ? (
+              <div className="rounded-[16px] border border-[#E0BFB9] bg-white p-8 text-center text-sm text-[#58413C]">
+                Messages sent from Stay Detail or Trips will appear here.
+              </div>
+            ) : (
+              <div className="space-y-2.5">
+                {threads.map((t) => (
+                  <button
+                    key={t.threadId}
+                    type="button"
+                    onClick={() =>
+                      setChatTarget({ threadId: t.threadId, subjectTitle: t.subjectTitle })
+                    }
+                    className="flex w-full items-center justify-between gap-3 rounded-[16px] border border-[#E0BFB9] bg-white p-4 text-left hover:bg-[#F5F3F0]"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate font-display text-sm font-bold text-[#1B1C1A]">
+                        {t.subjectTitle}
+                      </p>
+                      <p className="mt-0.5 truncate text-xs text-[#58413C]">{t.lastText}</p>
+                    </div>
+                    <span className="shrink-0 rounded-full bg-[#1B1C1A] px-2.5 py-1 font-mono-tabular text-[11px] font-bold text-white">
+                      {t.count}
+                    </span>
+                  </button>
+                ))}
               </div>
             )}
           </section>
@@ -731,6 +832,106 @@ export function PartnerModeScreen() {
           }}
         />
       ) : null}
+
+      {calendarStay ? (
+        <BlockedDatesModal
+          stayTitle={calendarStay.title}
+          blockedDates={data.blockedDatesByStay[calendarStay.id] ?? []}
+          onToggle={(isoDate) => toggleBlockedDate(calendarStay.id, isoDate)}
+          onClose={() => setCalendarStay(null)}
+        />
+      ) : null}
+
+      {chatTarget ? (
+        <ChatModal
+          subjectTitle={chatTarget.subjectTitle}
+          viewerRole="PARTNER"
+          messages={data.messages.filter((m) => m.threadId === chatTarget.threadId)}
+          onClose={() => setChatTarget(null)}
+          onSend={(text) =>
+            sendChatMessage({
+              threadId: chatTarget.threadId,
+              subjectTitle: chatTarget.subjectTitle,
+              sender: "PARTNER",
+              text,
+            })
+          }
+        />
+      ) : null}
+    </div>
+  );
+}
+
+function BlockedDatesModal({
+  stayTitle,
+  blockedDates,
+  onToggle,
+  onClose,
+}: {
+  stayTitle: string;
+  blockedDates: string[];
+  onToggle: (isoDate: string) => void;
+  onClose: () => void;
+}) {
+  const today = todayInIndia();
+  const days = Array.from({ length: 21 }, (_, idx) => addDays(today, idx));
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-end justify-center bg-[#1B1C1A]/60 backdrop-blur-[2px] @min-[640px]:items-center @min-[640px]:p-4"
+      onClick={onClose}
+      role="dialog"
+      aria-modal="true"
+      aria-label="Manage blocked dates"
+    >
+      <div
+        className="animate-slide-up w-full max-w-[440px] rounded-t-[24px] bg-white p-5 @min-[640px]:rounded-[24px]"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-start justify-between gap-2">
+          <div>
+            <h2 className="font-display text-lg font-bold text-[#1B1C1A]">Blocked dates</h2>
+            <p className="text-xs text-[#58413C]">{stayTitle} · Tap a date to block/unblock</p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close calendar"
+            className="flex h-9 w-9 items-center justify-center rounded-full hover:bg-[#F5F3F0]"
+          >
+            <X className="h-5 w-5" />
+          </button>
+        </div>
+
+        <div className="mt-4 grid grid-cols-3 gap-2">
+          {days.map((iso) => {
+            const blocked = blockedDates.includes(iso);
+            return (
+              <button
+                key={iso}
+                type="button"
+                onClick={() => onToggle(iso)}
+                className={`min-h-[44px] rounded-[12px] border px-2 font-mono-tabular text-xs font-semibold transition-colors ${
+                  blocked
+                    ? "border-[#BA1A1A] bg-[#FFDAD6] text-[#BA1A1A]"
+                    : "border-[#E0BFB9] bg-[#FBF9F6] text-[#1B1C1A] hover:bg-[#F5F3F0]"
+                }`}
+              >
+                {formatShortDate(iso)}
+                {blocked ? " · Off" : ""}
+              </button>
+            );
+          })}
+        </div>
+
+        <button
+          type="button"
+          onClick={onClose}
+          className="mt-5 min-h-[46px] w-full rounded-full bg-[#1B1C1A] text-sm font-semibold text-white"
+        >
+          Done
+        </button>
+      </div>
     </div>
   );
 }

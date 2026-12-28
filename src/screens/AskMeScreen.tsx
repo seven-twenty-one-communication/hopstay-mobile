@@ -24,7 +24,7 @@ export function AskMeScreen() {
   };
 
   return (
-    <div className="flex min-h-screen flex-col bg-[#FBF9F6] pb-[76px] min-[600px]:pb-0">
+    <div className="flex min-h-full flex-col bg-[#FBF9F6] pb-[76px] @min-[600px]:pb-0">
       <header className="sticky top-0 z-30 border-b border-[#EAE2DE] bg-white/95 backdrop-blur-md">
         <div className="mx-auto flex h-14 w-full max-w-[680px] items-center justify-between px-4">
           <div className="flex items-center gap-2">
@@ -159,7 +159,7 @@ export function AskMeScreen() {
       </main>
 
       {/* Composer */}
-      <div className="sticky bottom-[58px] z-20 border-t border-[#E0BFB9] bg-white/95 backdrop-blur-md min-[600px]:bottom-0">
+      <div className="mobile-bottom-offset sticky bottom-[58px] z-20 border-t border-[#E0BFB9] bg-white/95 backdrop-blur-md @min-[600px]:bottom-0">
         <form
           onSubmit={(e) => {
             e.preventDefault();

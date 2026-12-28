@@ -145,3 +145,82 @@ export function localDateKey(date: Date): string {
   const d = String(date.getDate()).padStart(2, "0");
   return `${y}-${m}-${d}`;
 }
+
+export function generatePaymentRef(): string {
+  const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  let code = "";
+  for (let i = 0; i < 6; i += 1) {
+    code += chars[Math.floor(Math.random() * chars.length)];
+  }
+  return `PAY-${code}`;
+}
+
+export interface PromoResult {
+  valid: boolean;
+  code: string | null;
+  discountPaise: number;
+  message: string;
+}
+
+export function evaluateStayPromo(
+  rawCode: string,
+  baseAmountPaise: number,
+  nights: number,
+): PromoResult {
+  const code = rawCode.trim().toUpperCase();
+  if (!code) return { valid: false, code: null, discountPaise: 0, message: "" };
+  if (code === "HOPFIRST") {
+    if (baseAmountPaise < 400000) {
+      return { valid: false, code: null, discountPaise: 0, message: "HOPFIRST needs ₹4,000+ stay subtotal." };
+    }
+    return { valid: true, code, discountPaise: 50000, message: "₹500 off first stay applied." };
+  }
+  if (code === "STAYWEEK") {
+    if (nights < 3) {
+      return { valid: false, code: null, discountPaise: 0, message: "STAYWEEK applies on 3+ night stays." };
+    }
+    const discountPaise = Math.trunc((baseAmountPaise * 8) / 100);
+    return { valid: true, code, discountPaise, message: "8% weekly stay discount applied." };
+  }
+  return { valid: false, code: null, discountPaise: 0, message: "Invalid code. Try HOPFIRST or STAYWEEK." };
+}
+
+export function evaluateRidePromo(rawCode: string, rentalAmountPaise: number): PromoResult {
+  const code = rawCode.trim().toUpperCase();
+  if (!code) return { valid: false, code: null, discountPaise: 0, message: "" };
+  if (code === "RIDE10") {
+    const discountPaise = Math.min(30000, Math.trunc((rentalAmountPaise * 10) / 100));
+    return { valid: true, code, discountPaise, message: "10% ride discount (up to ₹300) applied." };
+  }
+  return { valid: false, code: null, discountPaise: 0, message: "Invalid code. Try RIDE10." };
+}
+
+export function datesOverlap(startA: string, endA: string, startB: string, endB: string): boolean {
+  return startA < endB && startB < endA;
+}
+
+export function enumerateNights(checkIn: string, checkOut: string): string[] {
+  const out: string[] = [];
+  const total = daysBetween(checkIn, checkOut);
+  for (let i = 0; i < total; i += 1) {
+    out.push(addDays(checkIn, i));
+  }
+  return out;
+}
+
+export function calculateStayRefundPaise(totalAmountPaise: number, checkInDate: string): {
+  percent: 100 | 50;
+  refundPaise: number;
+  label: string;
+} {
+  const daysAway = daysBetween(todayInIndia(), checkInDate);
+  if (daysAway >= 2) {
+    return { percent: 100, refundPaise: totalAmountPaise, label: "100% free cancellation refund" };
+  }
+  return {
+    percent: 50,
+    refundPaise: Math.trunc(totalAmountPaise / 2),
+    label: "50% refund (within 48 hrs of check-in)",
+  };
+}
+

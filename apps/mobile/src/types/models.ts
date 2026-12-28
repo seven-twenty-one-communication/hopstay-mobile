@@ -24,7 +24,10 @@ export type BookingStatus =
   | 'CANCELLED';
 export type EnquiryStatus = 'PENDING' | 'CONFIRMED' | 'COMPLETED' | 'CANCELLED';
 export type TravellerTab = 'EXPLORE' | 'ASK_ME' | 'WISHLIST' | 'TRIPS' | 'PROFILE';
-export type PartnerTab = 'STAYS' | 'RIDES' | 'EXPLORE' | 'BOOKINGS';
+export type PartnerTab = 'STAYS' | 'RIDES' | 'EXPLORE' | 'BOOKINGS' | 'MESSAGES';
+export type PaymentMethod = 'UPI' | 'CARD' | 'NETBANKING';
+export type KycDocType = 'AADHAAR' | 'PASSPORT' | 'VOTER_ID';
+export type DlClass = 'MCWG' | 'LMV' | 'BOTH';
 
 export interface UserProfile {
   id: string;
@@ -33,7 +36,11 @@ export interface UserProfile {
   isGuest: boolean;
   verifiedAt: string;
   kycStatus: 'NONE' | 'PENDING' | 'VERIFIED_MASKED';
+  kycDocType?: KycDocType;
   kycMaskedRef?: string;
+  dlVerified?: boolean;
+  dlMaskedRef?: string;
+  dlClass?: DlClass;
 }
 
 export interface BookingRecord {
@@ -51,10 +58,18 @@ export interface BookingRecord {
   cleaningFeePaise: number;
   serviceFeePaise: number;
   gstPaise: number;
+  gstSlabPercent?: 12 | 18;
   totalAmountPaise: number;
+  promoCode?: string | null;
+  discountPaise?: number;
+  paymentMethod?: PaymentMethod;
+  paymentRef?: string;
+  refundAmountPaise?: number;
+  reviewId?: string;
   status: BookingStatus;
   createdAt: string;
   kycVerified?: boolean;
+  kycMaskedRef?: string;
 }
 
 export interface VehicleEnquiryRecord {
@@ -73,11 +88,38 @@ export interface VehicleEnquiryRecord {
   dailyRatePaise: number;
   totalAmountPaise: number;
   securityDepositPaise: number;
+  promoCode?: string | null;
+  discountPaise?: number;
+  paymentMethod?: PaymentMethod;
+  paymentRef?: string;
+  refundAmountPaise?: number;
+  dlMaskedRef?: string;
+  reviewId?: string;
   imageUrl: string;
   linkedStayId?: string | null;
   linkedStayTitle?: string;
   handoverOtp: string;
   status: EnquiryStatus;
+  createdAt: string;
+}
+
+export interface ReviewRecord {
+  id: string;
+  targetType: 'STAY' | 'RIDE';
+  targetId: string;
+  bookingId: string;
+  reviewerName: string;
+  rating: number;
+  comment: string;
+  createdAt: string;
+}
+
+export interface ChatMessage {
+  id: string;
+  threadId: string;
+  subjectTitle: string;
+  sender: 'TRAVELLER' | 'PARTNER';
+  text: string;
   createdAt: string;
 }
 
@@ -138,6 +180,9 @@ export interface PersistedAppData {
   partnerFocus: PartnerFocus;
   partnerVehicles: PartnerVehicleRecord[];
   partnerGuides: PartnerGuideRecord[];
+  reviews: ReviewRecord[];
+  messages: ChatMessage[];
+  blockedDatesByStay: Record<string, string[]>;
 }
 
 export interface DestinationCatalog {

@@ -17,7 +17,7 @@ export function WishlistScreen() {
   const savedStays = allStays.filter((s) => data.wishlistIds.includes(s.id));
 
   return (
-    <div className="min-h-screen bg-[#FBF9F6] pb-24 min-[600px]:pb-12">
+    <div className="min-h-full bg-[#FBF9F6] pb-24 @min-[600px]:pb-12">
       <header className="sticky top-0 z-30 border-b border-[#EAE2DE] bg-white/95 backdrop-blur-md">
         <div className="mx-auto flex h-16 w-full max-w-[680px] items-center justify-between px-4">
           <div>
@@ -68,7 +68,7 @@ export function WishlistScreen() {
             </button>
           </div>
         ) : (
-          <div className="grid grid-cols-1 gap-x-5 gap-y-7 min-[640px]:grid-cols-2">
+          <div className="grid grid-cols-1 gap-x-5 gap-y-7 @min-[640px]:grid-cols-2">
             {savedStays.map((stay) => (
               <StayCard
                 key={stay.id}

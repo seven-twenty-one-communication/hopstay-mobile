@@ -1,9 +1,10 @@
-import React from "react";
-import { ArrowLeft, Check, Heart, Home, ShieldCheck, Star } from "lucide-react";
+import React, { useState } from "react";
+import { ArrowLeft, Check, Heart, Home, MessageSquare, ShieldCheck, Star } from "lucide-react";
 import { useHopstay } from "../context/HopstayContext";
 import { PhotoCarousel } from "../components/Media";
 import { VehicleCard } from "../components/Cards";
-import { formatPaiseInr } from "../utils/money";
+import { ChatModal } from "../components/BookingModals";
+import { formatPaiseInr, formatPassDate } from "../utils/money";
 
 export function StayDetailScreen({
   stayId,
@@ -18,19 +19,23 @@ export function StayDetailScreen({
 }) {
   const {
     data,
+    isSignedIn,
+    openAuth,
     allStays,
     allVehicles,
     goBack,
     navigate,
     toggleWishlist,
     openLightbox,
+    sendChatMessage,
   } = useHopstay();
+  const [showChat, setShowChat] = useState(false);
 
   const stay = allStays.find((s) => s.id === stayId);
 
   if (!stay) {
     return (
-      <div className="flex min-h-screen flex-col items-center justify-center bg-[#FBF9F6] p-6 text-center">
+      <div className="flex min-h-full flex-col items-center justify-center bg-[#FBF9F6] p-6 text-center">
         <p className="font-display text-lg font-bold text-[#1B1C1A]">Stay not found</p>
         <p className="mt-1 text-sm text-[#58413C]">This listing may have been removed or paused.</p>
         <button
@@ -51,9 +56,14 @@ export function StayDetailScreen({
       v.linkedStayId === null &&
       v.cityName.toLowerCase() === stay.cityName.toLowerCase(),
   );
+  const stayReviews = data.reviews.filter(
+    (r) => r.targetType === "STAY" && r.targetId === stay.id,
+  );
+  const threadId = `stay_${stay.id}`;
+  const threadMessages = data.messages.filter((m) => m.threadId === threadId);
 
   return (
-    <div className="min-h-screen bg-[#FBF9F6] pb-28">
+    <div className="min-h-full bg-[#FBF9F6] pb-28">
       <header className="sticky top-0 z-30 border-b border-[#EAE2DE] bg-white/95 backdrop-blur-md">
         <div className="mx-auto flex h-14 w-full max-w-[960px] items-center justify-between gap-2 px-3">
           <button
@@ -88,7 +98,7 @@ export function StayDetailScreen({
             title={stay.title}
             badgeLabel={stay.hasHostRide ? "Ride at stay" : stay.trustBadge}
             badgeTone={stay.hasHostRide ? "green" : "neutral"}
-            aspectClass="aspect-[16/10] sm:aspect-[21/10]"
+            aspectClass="aspect-[16/10] @min-[640px]:aspect-[21/10]"
             onPressImage={(index) => openLightbox(stay.photos, index, stay.title)}
           />
           <p className="mt-2 text-center text-xs text-[#58413C]">
@@ -106,7 +116,7 @@ export function StayDetailScreen({
             <span className="text-xs font-medium text-[#58413C]">{stay.propertyType}</span>
           </div>
 
-          <h2 className="font-display text-2xl font-bold leading-tight text-[#1B1C1A] sm:text-3xl">
+          <h2 className="font-display text-2xl font-bold leading-tight text-[#1B1C1A] @min-[640px]:text-3xl">
             {stay.title}
           </h2>
 
@@ -126,9 +136,17 @@ export function StayDetailScreen({
         </section>
 
         {/* Description */}
-        <section className="space-y-2 border-b border-[#EAE2DE] pb-5">
+        <section className="space-y-3 border-b border-[#EAE2DE] pb-5">
           <h3 className="font-display text-lg font-bold text-[#1B1C1A]">About this stay</h3>
           <p className="text-[15px] leading-relaxed text-[#58413C]">{stay.description}</p>
+          <button
+            type="button"
+            onClick={() => (isSignedIn ? setShowChat(true) : openAuth())}
+            className="inline-flex min-h-[42px] items-center gap-2 rounded-full border border-[#E0BFB9] bg-white px-4 text-xs font-semibold text-[#1B1C1A] hover:bg-[#F5F3F0]"
+          >
+            <MessageSquare className="h-4 w-4 text-[#A6331B]" />
+            Message host
+          </button>
         </section>
 
         {/* Amenities */}
@@ -166,7 +184,7 @@ export function StayDetailScreen({
               This host does not currently have a ride attached directly to this property.
             </p>
           ) : (
-            <div className="grid grid-cols-1 gap-5 min-[640px]:grid-cols-2">
+            <div className="grid grid-cols-1 gap-5 @min-[640px]:grid-cols-2">
               {hostLinkedRides.map((vehicle) => (
                 <VehicleCard
                   key={vehicle.id}
@@ -200,7 +218,7 @@ export function StayDetailScreen({
               No standalone yellow-plate rentals listed in {stay.cityName} yet.
             </p>
           ) : (
-            <div className="grid grid-cols-1 gap-5 min-[640px]:grid-cols-2">
+            <div className="grid grid-cols-1 gap-5 @min-[640px]:grid-cols-2">
               {nearbyLocalRides.map((vehicle) => (
                 <VehicleCard
                   key={vehicle.id}
@@ -220,8 +238,47 @@ export function StayDetailScreen({
           )}
         </section>
 
+        {/* Guest Reviews */}
+        <section className="space-y-3 border-b border-[#EAE2DE] pb-5">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="font-display text-lg font-bold text-[#1B1C1A]">Guest reviews</h3>
+            <span className="inline-flex items-center gap-1 font-mono-tabular text-xs font-semibold text-[#1B1C1A]">
+              <Star className="h-3.5 w-3.5 fill-[#1B1C1A]" />
+              {stay.reviewCount > 0 ? `${stay.ratingAvg.toFixed(1)} (${stay.reviewCount})` : "No reviews yet"}
+            </span>
+          </div>
+          {stayReviews.length === 0 ? (
+            <p className="rounded-[14px] bg-[#F5F3F0] p-4 text-xs text-[#58413C]">
+              Completed guests can leave verified ratings and comments from the Trips tab.
+            </p>
+          ) : (
+            <div className="space-y-2.5">
+              {stayReviews.map((rev) => (
+                <div
+                  key={rev.id}
+                  className="rounded-[14px] border border-[#E0BFB9] bg-white p-3.5 text-xs"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold text-[#1B1C1A]">{rev.authorName}</span>
+                    <span className="inline-flex items-center gap-1 font-mono-tabular font-bold text-[#1B1C1A]">
+                      <Star className="h-3 w-3 fill-[#FDE047] text-[#1B1C1A]" />
+                      {rev.rating}.0
+                    </span>
+                  </div>
+                  {rev.comment ? (
+                    <p className="mt-1.5 leading-relaxed text-[#58413C]">{rev.comment}</p>
+                  ) : null}
+                  <p className="mt-1 font-mono-tabular text-[10px] text-[#8C716B]">
+                    {formatPassDate(rev.createdAt)}
+                  </p>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+
         {/* House rules & Cancellation */}
-        <section className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <section className="grid grid-cols-1 gap-4 @min-[640px]:grid-cols-2">
           <div className="rounded-[16px] bg-[#F5F3F0] p-4">
             <h3 className="font-display text-base font-bold text-[#1B1C1A]">House rules</h3>
             <ul className="mt-2 space-y-1.5 text-sm text-[#58413C]">
@@ -240,6 +297,23 @@ export function StayDetailScreen({
           </div>
         </section>
       </main>
+
+      {showChat ? (
+        <ChatModal
+          subjectTitle={stay.title}
+          viewerRole="TRAVELLER"
+          messages={threadMessages}
+          onClose={() => setShowChat(false)}
+          onSend={(text) =>
+            sendChatMessage({
+              threadId,
+              subjectTitle: stay.title,
+              sender: "TRAVELLER",
+              text,
+            })
+          }
+        />
+      ) : null}
 
       {/* Sticky Bottom Bar */}
       <div className="pb-safe fixed right-0 bottom-0 left-0 z-30 border-t border-[#E0BFB9] bg-white/95 backdrop-blur-md">

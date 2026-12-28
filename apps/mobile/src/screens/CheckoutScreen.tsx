@@ -16,13 +16,19 @@ import {
   addDaysIso,
   calculateStayPricing,
   diffDaysIso,
+  evaluateStayPromo,
   formatPaiseInr,
   formatShortDate,
 } from '../data/money';
 import { resolveImageSource } from '../data/assets';
 import { useHopstay } from '../state/HopstayContext';
-import { BookingRecord } from '../types/models';
+import { BookingRecord, PaymentMethod } from '../types/models';
 import { HsText } from '../components/Primitives';
+import {
+  DigiLockerKycModal,
+  PaymentModal,
+  TaxInvoiceModal,
+} from '../components/BookingModals';
 
 export function CheckoutScreen({ stayId }: { stayId: string }) {
   const insets = useSafeAreaInsets();
@@ -30,6 +36,7 @@ export function CheckoutScreen({ stayId }: { stayId: string }) {
     allStays,
     searchFilter,
     goBack,
+    isStayDateConflict,
     createStayBooking,
     profile,
     openAuthPrompt,
@@ -41,7 +48,12 @@ export function CheckoutScreen({ stayId }: { stayId: string }) {
   const [checkIn, setCheckIn] = useState(searchFilter.checkIn);
   const [checkOut, setCheckOut] = useState(searchFilter.checkOut);
   const [guests, setGuests] = useState(Math.min(searchFilter.guests, stay?.maxGuests ?? 4));
-  const [kycDigits, setKycDigits] = useState('');
+  const [promoInput, setPromoInput] = useState('');
+  const [appliedPromoCode, setAppliedPromoCode] = useState<string | null>(null);
+  const [promoFeedback, setPromoFeedback] = useState<{ ok: boolean; text: string } | null>(null);
+  const [showKycModal, setShowKycModal] = useState(false);
+  const [showPayModal, setShowPayModal] = useState(false);
+  const [showInvoice, setShowInvoice] = useState(false);
   const [confirmed, setConfirmed] = useState<BookingRecord | null>(null);
 
   if (!stay) {
@@ -58,18 +70,55 @@ export function CheckoutScreen({ stayId }: { stayId: string }) {
   const nights = diffDaysIso(checkIn, checkOut);
   const breakdown = calculateStayPricing(stay.nightlyPricePaise, stay.cleaningFeePaise, nights);
   const isKycDone = profile?.kycStatus === 'VERIFIED_MASKED';
+  const conflict = isStayDateConflict(stay.id, checkIn, checkOut);
+  const activePromo = appliedPromoCode
+    ? evaluateStayPromo(appliedPromoCode, breakdown.baseAmountPaise, breakdown.nights)
+    : null;
+  const discountPaise = activePromo?.valid ? activePromo.discountPaise : 0;
+  const payablePaise = Math.max(0, breakdown.totalAmountPaise - discountPaise);
 
-  const handleConfirm = () => {
+  const handleApplyPromo = (raw?: string) => {
+    const code = (raw ?? promoInput).trim().toUpperCase();
+    if (!code) {
+      setAppliedPromoCode(null);
+      setPromoFeedback(null);
+      return;
+    }
+    const res = evaluateStayPromo(code, breakdown.baseAmountPaise, breakdown.nights);
+    if (res.valid && res.code) {
+      setPromoInput(res.code);
+      setAppliedPromoCode(res.code);
+      setPromoFeedback({ ok: true, text: res.message });
+    } else {
+      setAppliedPromoCode(null);
+      setPromoFeedback({ ok: false, text: res.message });
+    }
+  };
+
+  const handleProceed = () => {
     if (!profile || profile.isGuest) {
       openAuthPrompt();
       return;
     }
+    if (conflict.conflict) return;
+    if (!isKycDone) {
+      setShowKycModal(true);
+      return;
+    }
+    setShowPayModal(true);
+  };
+
+  const handlePaid = (method: PaymentMethod) => {
+    setShowPayModal(false);
     const created = createStayBooking({
       stay,
       checkIn,
       checkOut,
       guests,
-      kycVerified: isKycDone,
+      kycVerified: true,
+      promoCode: activePromo?.valid ? activePromo.code : null,
+      discountPaise,
+      paymentMethod: method,
     });
     if (created) setConfirmed(created);
   };
@@ -103,8 +152,18 @@ export function CheckoutScreen({ stayId }: { stayId: string }) {
                 {formatPaiseInr(confirmed.totalAmountPaise)}
               </HsText>
             </View>
+            {confirmed.paymentRef ? (
+              <HsText variant="mono" color={colors.secondarySoft} style={{ fontSize: 11 }}>
+                {`Paid via ${confirmed.paymentMethod ?? 'UPI'} · ${confirmed.paymentRef}`}
+              </HsText>
+            ) : null}
           </View>
 
+          <Pressable onPress={() => setShowInvoice(true)} style={styles.secondaryBtn}>
+            <HsText variant="label" color={colors.ink}>
+              View GST Tax Invoice
+            </HsText>
+          </Pressable>
           <Pressable
             onPress={() => {
               setActiveTab('TRIPS');
@@ -122,6 +181,12 @@ export function CheckoutScreen({ stayId }: { stayId: string }) {
             </HsText>
           </Pressable>
         </ScrollView>
+
+        <TaxInvoiceModal
+          visible={showInvoice}
+          stayBooking={confirmed}
+          onClose={() => setShowInvoice(false)}
+        />
       </View>
     );
   }
@@ -206,57 +271,92 @@ export function CheckoutScreen({ stayId }: { stayId: string }) {
                   Shift check-in +1 day
                 </HsText>
               </Pressable>
+              {conflict.conflict ? (
+                <View style={{ marginTop: 10, padding: 10, borderRadius: radii.md, backgroundColor: colors.errorSoft }}>
+                  <HsText variant="caption" color={colors.error}>
+                    {conflict.reason}
+                  </HsText>
+                </View>
+              ) : null}
             </View>
 
-            {/* DigiLocker KYC hook (masked only — never store raw Aadhaar) */}
+            {/* Mandatory DigiLocker KYC Gate */}
             <View style={styles.card}>
               <View style={styles.betweenRow}>
                 <View style={{ flex: 1 }}>
-                  <HsText variant="subheading">DigiLocker KYC (optional)</HsText>
+                  <HsText variant="subheading">DigiLocker KYC required</HsText>
                   <HsText variant="caption" color={colors.muted}>
-                    Stores masked verification status only. Raw Aadhaar is never persisted.
+                    Mandatory before stay confirmation · masked status only.
                   </HsText>
                 </View>
-                {isKycDone ? (
-                  <View style={styles.kycDonePill}>
-                    <Ionicons name="shield-checkmark" size={14} color={colors.secondarySoftInk} />
-                    <HsText variant="monoBold" color={colors.secondarySoftInk} style={{ fontSize: 11 }}>
-                      Verified
-                    </HsText>
-                  </View>
-                ) : null}
+                <Pressable
+                  onPress={() => {
+                    if (!profile || profile.isGuest) {
+                      openAuthPrompt();
+                      return;
+                    }
+                    setShowKycModal(true);
+                  }}
+                  style={[styles.kycBtn, isKycDone && { backgroundColor: colors.secondary }]}
+                >
+                  <HsText variant="label" color={colors.inkInverse} style={{ fontSize: 12 }}>
+                    {isKycDone ? 'Verified' : 'Verify now'}
+                  </HsText>
+                </Pressable>
               </View>
-              {!isKycDone ? (
-                <View style={styles.kycRow}>
-                  <TextInput
-                    value={kycDigits}
-                    onChangeText={(v) => setKycDigits(v.replace(/\D/g, '').slice(0, 4))}
-                    placeholder="Last 4 digits"
-                    placeholderTextColor={colors.muted}
-                    keyboardType="number-pad"
-                    maxLength={4}
-                    style={styles.kycInput}
-                  />
+              {isKycDone && profile?.kycMaskedRef ? (
+                <HsText variant="mono" color={colors.secondary} style={{ marginTop: 8 }}>
+                  {`Ref: ${profile.kycMaskedRef}`}
+                </HsText>
+              ) : null}
+            </View>
+
+            {/* Promo code card */}
+            <View style={styles.card}>
+              <HsText variant="subheading" style={{ marginBottom: 8 }}>
+                Promo code
+              </HsText>
+              <View style={styles.kycRow}>
+                <TextInput
+                  value={promoInput}
+                  onChangeText={(v) => setPromoInput(v.toUpperCase())}
+                  placeholder="HOPFIRST or STAYWEEK"
+                  placeholderTextColor={colors.muted}
+                  autoCapitalize="characters"
+                  style={styles.kycInput}
+                />
+                <Pressable
+                  onPress={() => handleApplyPromo()}
+                  style={[styles.kycBtn, { backgroundColor: colors.ink }]}
+                >
+                  <HsText variant="label" color={colors.inkInverse} style={{ fontSize: 12 }}>
+                    Apply
+                  </HsText>
+                </Pressable>
+              </View>
+              <View style={{ flexDirection: 'row', gap: 8, marginTop: 8 }}>
+                {(['HOPFIRST', 'STAYWEEK'] as const).map((code) => (
                   <Pressable
-                    onPress={() => {
-                      if (!profile || profile.isGuest) {
-                        openAuthPrompt();
-                        return;
-                      }
-                      verifyMaskedKyc(kycDigits || '4821');
+                    key={code}
+                    onPress={() => handleApplyPromo(code)}
+                    style={{
+                      paddingHorizontal: 10,
+                      paddingVertical: 5,
+                      borderRadius: radii.pill,
+                      backgroundColor: activePromo?.code === code ? colors.secondarySoft : colors.surfaceLow,
                     }}
-                    style={styles.kycBtn}
                   >
-                    <HsText variant="label" color={colors.inkInverse} style={{ fontSize: 12 }}>
-                      Verify masked
+                    <HsText variant="monoBold" color={activePromo?.code === code ? colors.secondarySoftInk : colors.muted} style={{ fontSize: 11 }}>
+                      {code}
                     </HsText>
                   </Pressable>
-                </View>
-              ) : (
-                <HsText variant="mono" color={colors.secondary} style={{ marginTop: 8 }}>
-                  {`Ref: ${profile?.kycMaskedRef}`}
+                ))}
+              </View>
+              {promoFeedback ? (
+                <HsText variant="caption" color={promoFeedback.ok ? colors.secondary : colors.error} style={{ marginTop: 6 }}>
+                  {promoFeedback.text}
                 </HsText>
-              )}
+              ) : null}
             </View>
 
             {/* Itemized Paise Breakdown */}
@@ -288,11 +388,21 @@ export function CheckoutScreen({ stayId }: { stayId: string }) {
                 </HsText>
                 <HsText variant="mono">{formatPaiseInr(breakdown.gstPaise)}</HsText>
               </View>
+              {discountPaise > 0 ? (
+                <View style={styles.feeRow}>
+                  <HsText variant="body" color={colors.secondary}>
+                    {`Promo (${activePromo?.code})`}
+                  </HsText>
+                  <HsText variant="mono" color={colors.secondary}>
+                    {`-${formatPaiseInr(discountPaise)}`}
+                  </HsText>
+                </View>
+              ) : null}
               <View style={styles.divider} />
               <View style={styles.betweenRow}>
                 <HsText variant="subheading">Total (INR)</HsText>
                 <HsText variant="monoBold" style={{ fontSize: 18 }}>
-                  {formatPaiseInr(breakdown.totalAmountPaise)}
+                  {formatPaiseInr(payablePaise)}
                 </HsText>
               </View>
             </View>
@@ -304,23 +414,49 @@ export function CheckoutScreen({ stayId }: { stayId: string }) {
         <View style={[styles.stickyInner, { maxWidth: maxWidths.narrow }]}>
           <View>
             <HsText variant="monoBold" style={{ fontSize: 18 }}>
-              {formatPaiseInr(breakdown.totalAmountPaise)}
+              {formatPaiseInr(payablePaise)}
             </HsText>
             <HsText variant="caption" color={colors.muted}>
-              All taxes included
+              {isKycDone ? 'All taxes included' : 'DigiLocker KYC next'}
             </HsText>
           </View>
           <Pressable
-            onPress={handleConfirm}
-            style={styles.confirmBtn}
+            onPress={handleProceed}
+            disabled={conflict.conflict}
+            style={[styles.confirmBtn, conflict.conflict && { opacity: 0.45 }]}
             testID="checkout_confirm_btn"
           >
             <HsText variant="label" color={colors.inkInverse} style={{ fontSize: 15 }}>
-              {profile && !profile.isGuest ? 'Confirm booking' : 'Sign in to book'}
+              {profile && !profile.isGuest
+                ? isKycDone
+                  ? 'Proceed to Pay'
+                  : 'Verify & Pay'
+                : 'Sign in to book'}
             </HsText>
           </Pressable>
         </View>
       </View>
+
+      <DigiLockerKycModal
+        visible={showKycModal}
+        requireDrivingLicence={false}
+        initialKycVerified={isKycDone}
+        onClose={() => setShowKycModal(false)}
+        onComplete={({ docType, last4, kycMaskedRef }) => {
+          verifyMaskedKyc(last4, docType, kycMaskedRef);
+          setShowKycModal(false);
+          setShowPayModal(true);
+        }}
+      />
+
+      <PaymentModal
+        visible={showPayModal}
+        title={stay.title}
+        subtitle={`${formatShortDate(checkIn)} – ${formatShortDate(checkOut)} · ${guests} guests`}
+        amountPaise={payablePaise}
+        onClose={() => setShowPayModal(false)}
+        onPaid={handlePaid}
+      />
     </View>
   );
 }

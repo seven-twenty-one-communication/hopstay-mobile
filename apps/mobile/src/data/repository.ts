@@ -21,6 +21,9 @@ export const EMPTY_APP_DATA: PersistedAppData = {
   partnerFocus: 'UNSET',
   partnerVehicles: [],
   partnerGuides: [],
+  reviews: [],
+  messages: [],
+  blockedDatesByStay: {},
 };
 
 function sanitizePersistedData(raw: Partial<PersistedAppData> | null | undefined): PersistedAppData {
@@ -41,6 +44,12 @@ function sanitizePersistedData(raw: Partial<PersistedAppData> | null | undefined
         : 'UNSET',
     partnerVehicles: Array.isArray(raw.partnerVehicles) ? raw.partnerVehicles : [],
     partnerGuides: Array.isArray(raw.partnerGuides) ? raw.partnerGuides : [],
+    reviews: Array.isArray(raw.reviews) ? raw.reviews : [],
+    messages: Array.isArray(raw.messages) ? raw.messages : [],
+    blockedDatesByStay:
+      raw.blockedDatesByStay && typeof raw.blockedDatesByStay === 'object'
+        ? raw.blockedDatesByStay
+        : {},
   };
 }
 

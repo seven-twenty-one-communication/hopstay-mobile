@@ -146,3 +146,86 @@ export function generateId(prefix: string): string {
 export function isValidIndianPhone(digits: string): boolean {
   return /^[6-9]\d{9}$/.test(digits);
 }
+
+export function generatePaymentRef(): string {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let code = '';
+  for (let i = 0; i < 6; i += 1) {
+    code += chars[Math.floor(Math.random() * chars.length)];
+  }
+  return `PAY-${code}`;
+}
+
+export interface PromoResult {
+  valid: boolean;
+  code: string | null;
+  discountPaise: number;
+  message: string;
+}
+
+export function evaluateStayPromo(
+  rawCode: string,
+  baseAmountPaise: number,
+  nights: number
+): PromoResult {
+  const code = rawCode.trim().toUpperCase();
+  if (!code) return { valid: false, code: null, discountPaise: 0, message: '' };
+  if (code === 'HOPFIRST') {
+    if (baseAmountPaise < 400000) {
+      return { valid: false, code: null, discountPaise: 0, message: 'HOPFIRST needs ₹4,000+ stay subtotal.' };
+    }
+    return { valid: true, code, discountPaise: 50000, message: '₹500 off first stay applied.' };
+  }
+  if (code === 'STAYWEEK') {
+    if (nights < 3) {
+      return { valid: false, code: null, discountPaise: 0, message: 'STAYWEEK applies on 3+ night stays.' };
+    }
+    const discountPaise = Math.trunc((baseAmountPaise * 8) / 100);
+    return { valid: true, code, discountPaise, message: '8% weekly stay discount applied.' };
+  }
+  return { valid: false, code: null, discountPaise: 0, message: 'Invalid code. Try HOPFIRST or STAYWEEK.' };
+}
+
+export function evaluateRidePromo(rawCode: string, rentalAmountPaise: number): PromoResult {
+  const code = rawCode.trim().toUpperCase();
+  if (!code) return { valid: false, code: null, discountPaise: 0, message: '' };
+  if (code === 'RIDE10') {
+    const discountPaise = Math.min(30000, Math.trunc((rentalAmountPaise * 10) / 100));
+    return { valid: true, code, discountPaise, message: '10% ride discount (up to ₹300) applied.' };
+  }
+  return { valid: false, code: null, discountPaise: 0, message: 'Invalid code. Try RIDE10.' };
+}
+
+export function datesOverlap(startA: string, endA: string, startB: string, endB: string): boolean {
+  return startA < endB && startB < endA;
+}
+
+export function enumerateNights(checkIn: string, checkOut: string): string[] {
+  const out: string[] = [];
+  const total = diffDaysIso(checkIn, checkOut);
+  for (let i = 0; i < total; i += 1) {
+    out.push(addDaysIso(checkIn, i));
+  }
+  return out;
+}
+
+export function calculateStayRefundPaise(
+  totalAmountPaise: number,
+  checkInDate: string
+): { percent: 100 | 50; refundPaise: number; label: string } {
+  const today = todayIsoDate();
+  const [y1, m1, d1] = today.split('-').map(Number);
+  const [y2, m2, d2] = checkInDate.split('-').map(Number);
+  const a = Date.UTC(y1 || 2026, (m1 || 1) - 1, d1 || 1);
+  const b = Date.UTC(y2 || 2026, (m2 || 1) - 1, d2 || 1);
+  const daysAway = Math.round((b - a) / 86400000);
+  if (daysAway >= 2) {
+    return { percent: 100, refundPaise: Math.trunc(totalAmountPaise), label: '100% free cancellation refund' };
+  }
+  return {
+    percent: 50,
+    refundPaise: Math.trunc(totalAmountPaise / 2),
+    label: '50% refund (within 48 hrs of check-in)',
+  };
+}
+

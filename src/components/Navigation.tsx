@@ -36,10 +36,11 @@ export function TravellerNav({
       {/* Fixed Bottom NavigationBar for < 600px */}
       <nav
         aria-label="Traveller navigation"
-        className="pb-safe fixed right-0 bottom-0 left-0 z-40 grid grid-cols-5 border-t border-[#E0BFB9] bg-white/95 backdrop-blur-md min-[600px]:hidden"
+        className="pb-safe fixed right-0 bottom-0 left-0 z-40 grid grid-cols-5 border-t border-[#E0BFB9] bg-white/95 backdrop-blur-md @min-[600px]:hidden"
       >
         {NAV_ITEMS.map(({ key, label, icon: Icon }) => {
           const active = activeTab === key;
+          const activeColor = key === "askme" ? "text-[#00647D]" : "text-[#A6331B]";
           return (
             <button
               key={key}
@@ -48,7 +49,7 @@ export function TravellerNav({
               aria-current={active ? "page" : undefined}
               data-testid={`nav-tab-${key}`}
               className={`flex min-h-[58px] flex-col items-center justify-center gap-0.5 px-1 transition-colors ${
-                active ? "text-[#A6331B]" : "text-[#58413C] hover:text-[#1B1C1A]"
+                active ? activeColor : "text-[#58413C] hover:text-[#1B1C1A]"
               }`}
             >
               <Icon className={`h-5 w-5 ${active ? "stroke-[2.4]" : "stroke-[1.8]"}`} />
@@ -63,7 +64,7 @@ export function TravellerNav({
       {/* Side NavigationRail for >= 600px */}
       <aside
         aria-label="Traveller navigation rail"
-        className="fixed top-0 bottom-0 left-0 z-40 hidden w-[84px] flex-col items-center border-r border-[#E0BFB9] bg-white py-6 min-[600px]:flex"
+        className="fixed top-0 bottom-0 left-0 z-40 hidden w-[84px] flex-col items-center border-r border-[#E0BFB9] bg-white py-6 @min-[600px]:flex"
       >
         <button
           type="button"
@@ -151,17 +152,17 @@ export function SearchFilterSheet({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-[#1B1C1A]/50 backdrop-blur-[2px] sm:items-center sm:p-4"
+      className="fixed inset-0 z-50 flex items-end justify-center bg-[#1B1C1A]/50 backdrop-blur-[2px] @min-[640px]:items-center @min-[640px]:p-4"
       onClick={onClose}
       role="dialog"
       aria-modal="true"
       aria-label="Search destinations, dates and guests"
     >
       <div
-        className="animate-slide-up flex max-h-[88vh] w-full max-w-[540px] flex-col rounded-t-[24px] bg-white p-5 sm:rounded-[24px]"
+        className="animate-slide-up flex max-h-[88vh] w-full max-w-[540px] flex-col rounded-t-[24px] bg-white p-5 @min-[640px]:rounded-[24px]"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-[#E0BFB9] sm:hidden" />
+        <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-[#E0BFB9] @min-[640px]:hidden" />
         <div className="flex items-center justify-between gap-3">
           <h2 className="font-display text-xl font-bold text-[#1B1C1A]">Search Hopstay</h2>
           <button

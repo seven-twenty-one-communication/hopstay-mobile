@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   Pressable,
   ScrollView,
@@ -9,15 +9,19 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors, maxWidths, radii, shadows, spacing } from '../theme/tokens';
-import { formatPaiseInr } from '../data/money';
+import { formatPaiseInr, formatShortDate } from '../data/money';
 import { useHopstay } from '../state/HopstayContext';
 import { HsText, PhotoCarousel } from '../components/Primitives';
 import { VehicleCard } from '../components/Cards';
+import { ChatModal } from '../components/BookingModals';
 
 export function StayDetailScreen({ stayId }: { stayId: string }) {
   const { width } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const {
+    data,
+    profile,
+    openAuthPrompt,
     allStays,
     allVehicles,
     goBack,
@@ -25,7 +29,9 @@ export function StayDetailScreen({ stayId }: { stayId: string }) {
     toggleWishlist,
     isWishlisted,
     openLightbox,
+    sendChatMessage,
   } = useHopstay();
+  const [showChat, setShowChat] = useState(false);
 
   const stay = allStays.find((s) => s.id === stayId);
   if (!stay) {
@@ -45,6 +51,9 @@ export function StayDetailScreen({ stayId }: { stayId: string }) {
   const nearbyLocalRides = allVehicles.filter(
     (v) => v.linkedStayId !== stay.id && v.cityName.toLowerCase() === stay.cityName.toLowerCase()
   );
+  const stayReviews = data.reviews.filter((r) => r.targetType === 'STAY' && r.targetId === stay.id);
+  const threadId = `stay_${stay.id}`;
+  const threadMessages = data.messages.filter((m) => m.threadId === threadId);
 
   const galleryWidth = Math.min(width, maxWidths.wide);
 
@@ -137,6 +146,27 @@ export function StayDetailScreen({ stayId }: { stayId: string }) {
           <HsText variant="body" color={colors.ink}>
             {stay.description}
           </HsText>
+          <Pressable
+            onPress={() => (profile && !profile.isGuest ? setShowChat(true) : openAuthPrompt())}
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              alignSelf: 'flex-start',
+              gap: 6,
+              marginTop: 12,
+              paddingHorizontal: 14,
+              minHeight: 40,
+              borderRadius: radii.pill,
+              borderWidth: 1,
+              borderColor: colors.border,
+              backgroundColor: colors.surface,
+            }}
+          >
+            <Ionicons name="chatbubble-outline" size={16} color={colors.primary} />
+            <HsText variant="label" color={colors.ink}>
+              Message host
+            </HsText>
+          </Pressable>
 
           <View style={styles.divider} />
 
@@ -227,6 +257,40 @@ export function StayDetailScreen({ stayId }: { stayId: string }) {
 
           <View style={styles.divider} />
 
+          {/* Guest reviews */}
+          <View style={styles.sectionHeader}>
+            <HsText variant="heading">Guest reviews</HsText>
+            <HsText variant="monoBold">{`${stay.rating.toFixed(1)} (${stay.reviewCount})`}</HsText>
+          </View>
+          {stayReviews.length === 0 ? (
+            <View style={styles.emptyRideCard}>
+              <HsText variant="caption" color={colors.muted}>
+                Completed guests can rate & review this stay from Trips.
+              </HsText>
+            </View>
+          ) : (
+            <View style={{ gap: 10 }}>
+              {stayReviews.map((rev) => (
+                <View key={rev.id} style={[styles.emptyRideCard, { backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.borderSubtle }]}>
+                  <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+                    <HsText variant="label">{rev.reviewerName}</HsText>
+                    <HsText variant="monoBold">{`★ ${rev.rating}.0`}</HsText>
+                  </View>
+                  {rev.comment ? (
+                    <HsText variant="caption" color={colors.muted} style={{ marginTop: 4 }}>
+                      {rev.comment}
+                    </HsText>
+                  ) : null}
+                  <HsText variant="mono" color={colors.muted} style={{ fontSize: 10, marginTop: 4 }}>
+                    {formatShortDate(rev.createdAt.slice(0, 10))}
+                  </HsText>
+                </View>
+              ))}
+            </View>
+          )}
+
+          <View style={styles.divider} />
+
           {/* House rules & Cancellation */}
           <HsText variant="heading" style={{ marginBottom: 8 }}>
             House rules & cancellation
@@ -247,6 +311,22 @@ export function StayDetailScreen({ stayId }: { stayId: string }) {
           </View>
         </View>
       </ScrollView>
+
+      <ChatModal
+        visible={showChat}
+        subjectTitle={stay.title}
+        viewerRole="TRAVELLER"
+        messages={threadMessages}
+        onClose={() => setShowChat(false)}
+        onSend={(text) =>
+          sendChatMessage({
+            threadId,
+            subjectTitle: stay.title,
+            sender: 'TRAVELLER',
+            text,
+          })
+        }
+      />
 
       {/* Sticky Bottom Reserve Bar */}
       <View
