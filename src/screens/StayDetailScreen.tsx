@@ -1,10 +1,22 @@
-import React, { useState } from "react";
-import { ArrowLeft, Check, Heart, Home, MessageSquare, ShieldCheck, Star } from "lucide-react";
+import React, { useEffect, useState } from "react";
+import {
+  ArrowLeft,
+  Calendar,
+  Check,
+  Flag,
+  Heart,
+  Home,
+  MessageSquare,
+  Share2,
+  ShieldCheck,
+  Star,
+} from "lucide-react";
 import { useHopstay } from "../context/HopstayContext";
 import { PhotoCarousel } from "../components/Media";
 import { VehicleCard } from "../components/Cards";
 import { ChatModal } from "../components/BookingModals";
-import { formatPaiseInr, formatPassDate } from "../utils/money";
+import { AmenitiesModal, ReportListingModal } from "../components/AirbnbModals";
+import { formatPaiseInr, formatPassDate, formatShortDate } from "../utils/money";
 
 export function StayDetailScreen({
   stayId,
@@ -28,10 +40,18 @@ export function StayDetailScreen({
     toggleWishlist,
     openLightbox,
     sendChatMessage,
+    recordViewedStay,
+    showToast,
   } = useHopstay();
   const [showChat, setShowChat] = useState(false);
+  const [showAllAmenities, setShowAllAmenities] = useState(false);
+  const [showReport, setShowReport] = useState(false);
 
   const stay = allStays.find((s) => s.id === stayId);
+
+  useEffect(() => {
+    if (stay) recordViewedStay(stay.id);
+  }, [stay?.id, recordViewedStay]);
 
   if (!stay) {
     return (
@@ -62,6 +82,22 @@ export function StayDetailScreen({
   const threadId = `stay_${stay.id}`;
   const threadMessages = data.messages.filter((m) => m.threadId === threadId);
 
+  const blockedDates = (data.blockedDatesByStay[stay.id] ?? []).slice().sort();
+
+  const handleShare = async () => {
+    const text = `Check out ${stay.title} in ${stay.cityName} on Hopstay — from ${formatPaiseInr(stay.basePricePaise)}/night.`;
+    try {
+      if (navigator.share) {
+        await navigator.share({ title: stay.title, text });
+      } else {
+        await navigator.clipboard.writeText(text);
+        showToast("Listing details copied to share", "success");
+      }
+    } catch {
+      // cancelled
+    }
+  };
+
   return (
     <div className="min-h-full bg-[#FBF9F6] pb-28">
       <header className="sticky top-0 z-30 border-b border-[#EAE2DE] bg-white/95 backdrop-blur-md">
@@ -75,18 +111,28 @@ export function StayDetailScreen({
             <ArrowLeft className="h-5 w-5 text-[#1B1C1A]" />
           </button>
           <h1 className="truncate font-display text-base font-bold text-[#1B1C1A]">{stay.title}</h1>
-          <button
-            type="button"
-            onClick={() => toggleWishlist(stay.id)}
-            aria-label={isWishlisted ? "Remove from wishlist" : "Save to wishlist"}
-            className="flex h-11 w-11 items-center justify-center rounded-full hover:bg-[#F5F3F0]"
-          >
-            <Heart
-              className="h-5 w-5"
-              fill={isWishlisted ? "#A6331B" : "transparent"}
-              stroke={isWishlisted ? "#A6331B" : "#1B1C1A"}
-            />
-          </button>
+          <div className="flex items-center">
+            <button
+              type="button"
+              onClick={() => void handleShare()}
+              aria-label="Share listing"
+              className="flex h-10 w-10 items-center justify-center rounded-full hover:bg-[#F5F3F0]"
+            >
+              <Share2 className="h-4 w-4 text-[#1B1C1A]" />
+            </button>
+            <button
+              type="button"
+              onClick={() => toggleWishlist(stay.id)}
+              aria-label={isWishlisted ? "Remove from wishlist" : "Save to wishlist"}
+              className="flex h-10 w-10 items-center justify-center rounded-full hover:bg-[#F5F3F0]"
+            >
+              <Heart
+                className="h-5 w-5"
+                fill={isWishlisted ? "#A6331B" : "transparent"}
+                stroke={isWishlisted ? "#A6331B" : "#1B1C1A"}
+              />
+            </button>
+          </div>
         </div>
       </header>
 
@@ -139,21 +185,48 @@ export function StayDetailScreen({
         <section className="space-y-3 border-b border-[#EAE2DE] pb-5">
           <h3 className="font-display text-lg font-bold text-[#1B1C1A]">About this stay</h3>
           <p className="text-[15px] leading-relaxed text-[#58413C]">{stay.description}</p>
-          <button
-            type="button"
-            onClick={() => (isSignedIn ? setShowChat(true) : openAuth())}
-            className="inline-flex min-h-[42px] items-center gap-2 rounded-full border border-[#E0BFB9] bg-white px-4 text-xs font-semibold text-[#1B1C1A] hover:bg-[#F5F3F0]"
-          >
-            <MessageSquare className="h-4 w-4 text-[#A6331B]" />
-            Message host
-          </button>
+          {/* Airbnb-style Host Card */}
+          <div className="mt-4 flex flex-col gap-3 rounded-[18px] border border-[#E0BFB9] bg-white p-4 @min-[480px]:flex-row @min-[480px]:items-center @min-[480px]:justify-between">
+            <div className="flex items-center gap-3">
+              <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-[#1B1C1A] font-display text-lg font-bold text-white">
+                {stay.cityName.charAt(0).toUpperCase()}
+              </span>
+              <div className="min-w-0">
+                <p className="font-display text-sm font-bold text-[#1B1C1A]">
+                  Hosted by Hopstay Host · {stay.cityName}
+                </p>
+                <p className="text-xs text-[#58413C]">
+                  Verified host · Typically replies within 1 hour
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => (isSignedIn ? setShowChat(true) : openAuth())}
+              className="inline-flex min-h-[42px] shrink-0 items-center justify-center gap-2 rounded-full border border-[#1B1C1A] bg-white px-5 text-xs font-semibold text-[#1B1C1A] hover:bg-[#F5F3F0]"
+            >
+              <MessageSquare className="h-4 w-4 text-[#A6331B]" />
+              Message host
+            </button>
+          </div>
         </section>
 
         {/* Amenities */}
         <section className="space-y-3 border-b border-[#EAE2DE] pb-5">
-          <h3 className="font-display text-lg font-bold text-[#1B1C1A]">Amenities</h3>
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="font-display text-lg font-bold text-[#1B1C1A]">Amenities</h3>
+            {stay.amenities.length > 0 ? (
+              <button
+                type="button"
+                onClick={() => setShowAllAmenities(true)}
+                className="text-xs font-semibold text-[#A6331B] hover:underline"
+              >
+                Show all {stay.amenities.length}
+              </button>
+            ) : null}
+          </div>
           <div className="flex flex-wrap gap-2">
-            {stay.amenities.map((amenity) => (
+            {stay.amenities.slice(0, 6).map((amenity) => (
               <span
                 key={amenity}
                 className="inline-flex items-center gap-1.5 rounded-[10px] border border-[#E0BFB9] bg-white px-3 py-2 text-xs font-medium text-[#1B1C1A]"
@@ -162,6 +235,25 @@ export function StayDetailScreen({
                 {amenity}
               </span>
             ))}
+          </div>
+          {/* Live availability preview */}
+          <div className="mt-2 flex items-start gap-2.5 rounded-[14px] bg-[#F5F3F0] p-3 text-xs text-[#58413C]">
+            <Calendar className="mt-0.5 h-4 w-4 shrink-0 text-[#1B1C1A]" />
+            <div>
+              <p className="font-semibold text-[#1B1C1A]">
+                {blockedDates.length === 0
+                  ? "All upcoming dates currently available"
+                  : `${blockedDates.length} host-blocked date${blockedDates.length === 1 ? "" : "s"}`}
+              </p>
+              {blockedDates.length > 0 ? (
+                <p className="mt-0.5 font-mono-tabular">
+                  Unavailable: {blockedDates.slice(0, 5).map(formatShortDate).join(", ")}
+                  {blockedDates.length > 5 ? ` +${blockedDates.length - 5} more` : ""}
+                </p>
+              ) : (
+                <p className="mt-0.5">Free cancellation up to 48 hours before check-in.</p>
+              )}
+            </div>
           </div>
         </section>
 
@@ -296,6 +388,18 @@ export function StayDetailScreen({
             <p className="mt-2 text-sm leading-relaxed text-[#58413C]">{stay.cancellationPolicy}</p>
           </div>
         </section>
+
+        {/* Report listing (Trust & Safety) */}
+        <div className="pt-2 text-center">
+          <button
+            type="button"
+            onClick={() => setShowReport(true)}
+            className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#58413C] underline underline-offset-4 hover:text-[#BA1A1A]"
+          >
+            <Flag className="h-3.5 w-3.5" />
+            Report this listing
+          </button>
+        </div>
       </main>
 
       {showChat ? (
@@ -312,6 +416,24 @@ export function StayDetailScreen({
               text,
             })
           }
+        />
+      ) : null}
+
+      {showAllAmenities ? (
+        <AmenitiesModal
+          title={stay.title}
+          amenities={stay.amenities}
+          onClose={() => setShowAllAmenities(false)}
+        />
+      ) : null}
+
+      {showReport ? (
+        <ReportListingModal
+          stayTitle={stay.title}
+          onSubmit={(reason) =>
+            showToast(`Reported: ${reason}. Our team will review.`, "success")
+          }
+          onClose={() => setShowReport(false)}
         />
       ) : null}
 

@@ -10,7 +10,7 @@ export type StayCategory =
 
 export type PartnerFocus = "UNSET" | "STAYS" | "RIDES" | "BOTH";
 export type PartnerTab = "STAYS" | "RIDES" | "EXPLORE" | "BOOKINGS" | "MESSAGES";
-export type TravellerTab = "explore" | "askme" | "wishlist" | "trips" | "profile";
+export type TravellerTab = "explore" | "askme" | "wishlist" | "trips" | "messages" | "profile";
 
 export type ListingStatus = "LIVE" | "PENDING_REVIEW" | "PAUSED";
 export type StayBookingStatus = "CONFIRMED" | "AWAITING_PAYMENT" | "COMPLETED" | "CANCELLED";
@@ -28,6 +28,18 @@ export interface RoleRequest {
   createdAt: string;
 }
 
+export interface UserNotificationPrefs {
+  bookingUpdates: boolean;
+  messages: boolean;
+  promotions: boolean;
+}
+
+export interface UserPrivacyPrefs {
+  showPublicReviews: boolean;
+  shareTripCityOnly: boolean;
+  marketingEmails: boolean;
+}
+
 export interface UserProfile {
   userId: string;
   displayName: string;
@@ -37,6 +49,13 @@ export interface UserProfile {
   emailVerified: boolean;
   roles: string[];
   roleRequests: RoleRequest[];
+  avatarUrl?: string;
+  bio?: string;
+  homeCity?: string;
+  emergencyContact?: string;
+  joinedAt?: string;
+  notificationPrefs?: UserNotificationPrefs;
+  privacyPrefs?: UserPrivacyPrefs;
   kycStatus?: "NONE" | "VERIFIED_MASKED";
   kycDocType?: KycDocType;
   kycMaskedRef?: string;
@@ -190,6 +209,7 @@ export interface PersistedAppData {
   reviews: ReviewRecord[];
   messages: ChatMessage[];
   blockedDatesByStay: Record<string, string[]>;
+  recentlyViewedIds?: string[];
 }
 
 /* Unified Traveller Catalog Models (merge curated + partner LIVE) */
@@ -285,7 +305,8 @@ export type AppRoute =
   | { screen: "Destination"; slug: string }
   | { screen: "StayDetail"; stayId: string; checkIn?: string; checkOut?: string; guests?: number }
   | { screen: "RideBooking"; vehicleId?: string; initialType?: "TWO_WHEELER" | "CAR"; pickupDate?: string; returnDate?: string }
-  | { screen: "Checkout"; stayId: string; checkIn?: string; checkOut?: string; guests?: number };
+  | { screen: "Checkout"; stayId: string; checkIn?: string; checkOut?: string; guests?: number }
+  | { screen: "Messages" };
 
 export interface SearchFilters {
   query: string;

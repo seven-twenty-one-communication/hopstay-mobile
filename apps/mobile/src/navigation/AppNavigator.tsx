@@ -25,9 +25,10 @@ import { AskMeScreen } from '../screens/AskMeScreen';
 import { WishlistScreen } from '../screens/WishlistScreen';
 import { TripsScreen } from '../screens/TripsScreen';
 import { ProfileScreen } from '../screens/ProfileScreen';
+import { MessagesScreen } from '../screens/MessagesScreen';
 import { PartnerModeScreen } from '../screens/partner/PartnerModeScreen';
 
-// Exact Traveller 5-tab order required by specification
+// Airbnb-style 5-tab bar (Ask Me stays directly accessible from Explore & Trips headers)
 const TRAVELLER_TABS: Array<{
   id: TravellerTab;
   label: string;
@@ -35,9 +36,9 @@ const TRAVELLER_TABS: Array<{
   activeIcon: string;
 }> = [
   { id: 'EXPLORE', label: 'Explore', icon: 'compass-outline', activeIcon: 'compass' },
-  { id: 'ASK_ME', label: 'Ask Me', icon: 'sparkles-outline', activeIcon: 'sparkles' },
   { id: 'WISHLIST', label: 'Wishlist', icon: 'heart-outline', activeIcon: 'heart' },
   { id: 'TRIPS', label: 'Trips', icon: 'briefcase-outline', activeIcon: 'briefcase' },
+  { id: 'MESSAGES', label: 'Messages', icon: 'chatbubbles-outline', activeIcon: 'chatbubbles' },
   { id: 'PROFILE', label: 'Profile', icon: 'person-outline', activeIcon: 'person' },
 ];
 
@@ -45,6 +46,7 @@ export function AppNavigator() {
   const { width } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const {
+    data,
     hydrated,
     profile,
     isPartnerMode,
@@ -88,6 +90,7 @@ export function AppNavigator() {
 
   const useSideRail = width >= breakpoints.rail;
   const showTravellerNav = !isPartnerMode && currentRoute.name === 'TABS';
+  const messageCount = new Set(data.messages.map((m) => m.threadId)).size;
 
   const renderMainContent = () => {
     if (isPartnerMode) return <PartnerModeScreen />;
@@ -107,11 +110,14 @@ export function AppNavigator() {
         );
       case 'CHECKOUT':
         return <CheckoutScreen stayId={currentRoute.stayId} />;
+      case 'MESSAGES':
+        return <MessagesScreen />;
       case 'TABS':
       default:
         if (activeTab === 'ASK_ME') return <AskMeScreen />;
         if (activeTab === 'WISHLIST') return <WishlistScreen />;
         if (activeTab === 'TRIPS') return <TripsScreen />;
+        if (activeTab === 'MESSAGES') return <MessagesScreen asTab />;
         if (activeTab === 'PROFILE') return <ProfileScreen />;
         return <ExploreScreen />;
     }
@@ -138,7 +144,16 @@ export function AppNavigator() {
                 style={[styles.railItem, active && styles.railItemActive]}
                 testID={`nav_${t.id.toLowerCase()}`}
               >
-                <Ionicons name={(active ? t.activeIcon : t.icon) as 'compass'} size={22} color={tint} />
+                <View style={{ position: 'relative' }}>
+                  <Ionicons name={(active ? t.activeIcon : t.icon) as 'compass'} size={22} color={tint} />
+                  {t.id === 'MESSAGES' && messageCount > 0 ? (
+                    <View style={styles.tabBadge}>
+                      <HsText variant="monoBold" color={colors.inkInverse} style={{ fontSize: 9 }}>
+                        {`${messageCount}`}
+                      </HsText>
+                    </View>
+                  ) : null}
+                </View>
                 <HsText variant="caption" color={tint} numberOfLines={1} style={{ fontSize: 11 }}>
                   {t.label}
                 </HsText>
@@ -155,7 +170,7 @@ export function AppNavigator() {
         <View style={[styles.bottomBar, { paddingBottom: Math.max(insets.bottom, 8) }]}>
           {TRAVELLER_TABS.map((t) => {
             const active = activeTab === t.id;
-            const tint = active ? (t.id === 'ASK_ME' ? colors.ai : colors.primary) : colors.muted;
+            const tint = active ? colors.primary : colors.muted;
             return (
               <Pressable
                 key={t.id}
@@ -165,7 +180,16 @@ export function AppNavigator() {
                 accessibilityState={{ selected: active }}
                 testID={`nav_${t.id.toLowerCase()}`}
               >
-                <Ionicons name={(active ? t.activeIcon : t.icon) as 'compass'} size={22} color={tint} />
+                <View style={{ position: 'relative' }}>
+                  <Ionicons name={(active ? t.activeIcon : t.icon) as 'compass'} size={22} color={tint} />
+                  {t.id === 'MESSAGES' && messageCount > 0 ? (
+                    <View style={styles.tabBadge}>
+                      <HsText variant="monoBold" color={colors.inkInverse} style={{ fontSize: 9 }}>
+                        {`${messageCount}`}
+                      </HsText>
+                    </View>
+                  ) : null}
+                </View>
                 <HsText
                   variant="caption"
                   color={tint}
@@ -274,6 +298,18 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 2,
     paddingHorizontal: 2,
+  },
+  tabBadge: {
+    position: 'absolute',
+    top: -4,
+    right: -8,
+    minWidth: 16,
+    height: 16,
+    borderRadius: 8,
+    backgroundColor: colors.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 3,
   },
   toastWrap: {
     position: 'absolute',

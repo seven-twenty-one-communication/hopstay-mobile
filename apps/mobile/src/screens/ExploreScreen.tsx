@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import {
+  Image,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -17,11 +18,19 @@ import {
   spacing,
 } from '../theme/tokens';
 import { CATEGORY_OPTIONS, CURATED_DESTINATIONS } from '../data/catalog';
-import { formatShortDate } from '../data/money';
+import { formatPaiseInr, formatShortDate } from '../data/money';
+import { resolveImageSource } from '../data/assets';
 import { useHopstay } from '../state/HopstayContext';
 import { ExploreMode } from '../types/models';
 import { HsText } from '../components/Primitives';
 import { DestinationCard, GuideCard, StayCard, VehicleCard } from '../components/Cards';
+import {
+  countActiveFilters,
+  DEFAULT_EXPLORE_FILTERS,
+  ExploreFiltersModal,
+  ExploreFilterState,
+  NotificationsModal,
+} from '../components/AirbnbModals';
 
 const QUICK_AI_PROMPTS = [
   'Stay in Goa with a scooty',
@@ -33,6 +42,7 @@ export function ExploreScreen() {
   const { width } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const {
+    data,
     allStays,
     allVehicles,
     allGuides,
@@ -50,6 +60,9 @@ export function ExploreScreen() {
   } = useHopstay();
 
   const [aiPreview, setAiPreview] = useState<string | null>(null);
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [notifOpen, setNotifOpen] = useState(false);
+  const [advFilters, setAdvFilters] = useState<ExploreFilterState>(DEFAULT_EXPLORE_FILTERS);
 
   const hasRail = width >= breakpoints.rail;
   const contentMaxWidth = Math.min(width - (hasRail ? 88 : 0), maxWidths.wide);
@@ -58,15 +71,59 @@ export function ExploreScreen() {
   const twoCol = width >= breakpoints.twoCol;
   const cardWidth = twoCol ? Math.floor((innerWidth - 16) / 2) : innerWidth;
 
+  const availableAmenities = useMemo(() => {
+    const set = new Set<string>();
+    for (const s of allStays) {
+      for (const a of s.amenities) set.add(a);
+    }
+    return Array.from(set);
+  }, [allStays]);
+
   const filteredStays = useMemo(() => {
     const cityQ = searchFilter.city.trim().toLowerCase();
-    return allStays.filter((s) => {
+    const list = allStays.filter((s) => {
       if (cityQ && !s.cityName.toLowerCase().includes(cityQ)) return false;
       if (s.maxGuests < searchFilter.guests) return false;
       if (selectedCategory !== 'ALL' && !s.categories.includes(selectedCategory)) return false;
+      if (advFilters.priceBucket === 'UNDER_5K' && s.nightlyPricePaise >= 500000) return false;
+      if (
+        advFilters.priceBucket === 'MID_5K_10K' &&
+        (s.nightlyPricePaise < 500000 || s.nightlyPricePaise > 1000000)
+      ) {
+        return false;
+      }
+      if (advFilters.priceBucket === 'OVER_10K' && s.nightlyPricePaise <= 1000000) return false;
+      if (advFilters.minBedrooms > 0 && s.bedrooms < advFilters.minBedrooms) return false;
+      if (advFilters.withHostRideOnly && !s.hasHostRide) return false;
+      if (
+        advFilters.amenities.length > 0 &&
+        !advFilters.amenities.every((req) => s.amenities.includes(req))
+      ) {
+        return false;
+      }
       return true;
     });
-  }, [allStays, searchFilter.city, searchFilter.guests, selectedCategory]);
+
+    if (advFilters.sortBy === 'PRICE_ASC') {
+      return [...list].sort((a, b) => a.nightlyPricePaise - b.nightlyPricePaise);
+    }
+    if (advFilters.sortBy === 'PRICE_DESC') {
+      return [...list].sort((a, b) => b.nightlyPricePaise - a.nightlyPricePaise);
+    }
+    if (advFilters.sortBy === 'RATING_DESC') {
+      return [...list].sort((a, b) => b.rating - a.rating);
+    }
+    return list;
+  }, [advFilters, allStays, searchFilter.city, searchFilter.guests, selectedCategory]);
+
+  const recentlyViewedStays = useMemo(() => {
+    const ids = data.recentlyViewedIds ?? [];
+    return ids
+      .map((id) => allStays.find((s) => s.id === id))
+      .filter((s): s is NonNullable<typeof s> => Boolean(s));
+  }, [allStays, data.recentlyViewedIds]);
+
+  const activeFilterCount = countActiveFilters(advFilters);
 
   const filteredVehicles = useMemo(() => {
     const cityQ = searchFilter.city.trim().toLowerCase();
@@ -106,17 +163,46 @@ export function ExploreScreen() {
               Hopstay
             </HsText>
           </View>
-          <Pressable
-            onPress={() => setActiveTab('ASK_ME')}
-            style={styles.askPill}
-            testID="explore_ask_me_pill"
-            accessibilityLabel="Open Ask Me assistant"
-          >
-            <Ionicons name="sparkles" size={14} color={colors.inkInverse} />
-            <HsText variant="label" color={colors.inkInverse} style={{ fontSize: 12 }}>
-              Ask Me
-            </HsText>
-          </Pressable>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+            <Pressable
+              onPress={() => setNotifOpen(true)}
+              accessibilityLabel="Open notifications"
+              style={{
+                width: 38,
+                height: 38,
+                borderRadius: 19,
+                borderWidth: 1,
+                borderColor: colors.border,
+                backgroundColor: colors.surface,
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+            >
+              <Ionicons name="notifications-outline" size={18} color={colors.ink} />
+              <View
+                style={{
+                  position: 'absolute',
+                  top: 8,
+                  right: 9,
+                  width: 7,
+                  height: 7,
+                  borderRadius: 4,
+                  backgroundColor: colors.primary,
+                }}
+              />
+            </Pressable>
+            <Pressable
+              onPress={() => setActiveTab('ASK_ME')}
+              style={styles.askPill}
+              testID="explore_ask_me_pill"
+              accessibilityLabel="Open Ask Me assistant"
+            >
+              <Ionicons name="sparkles" size={14} color={colors.inkInverse} />
+              <HsText variant="label" color={colors.inkInverse} style={{ fontSize: 12 }}>
+                Ask Me
+              </HsText>
+            </Pressable>
+          </View>
         </View>
       </View>
 
@@ -128,25 +214,67 @@ export function ExploreScreen() {
         showsVerticalScrollIndicator={false}
       >
         <View style={[styles.centeredColumn, { maxWidth: maxWidths.wide }]}>
-          {/* Floating search pill */}
-          <Pressable
-            onPress={() => setSearchModalOpen(true)}
-            style={[styles.searchPill, shadows.pill]}
-            testID="explore_search_pill"
-            accessibilityLabel="Search destination, dates, and guests"
-          >
-            <View style={{ flex: 1, paddingRight: 8 }}>
-              <HsText variant="label" numberOfLines={1}>
-                {searchFilter.city || 'Where to?'}
-              </HsText>
-              <HsText variant="caption" color={colors.muted} numberOfLines={1}>
-                {searchSummary}
-              </HsText>
-            </View>
-            <View style={styles.searchCircle}>
-              <Ionicons name="search" size={18} color={colors.inkInverse} />
-            </View>
-          </Pressable>
+          {/* Floating search pill + Filters button */}
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+            <Pressable
+              onPress={() => setSearchModalOpen(true)}
+              style={[styles.searchPill, shadows.pill, { flex: 1 }]}
+              testID="explore_search_pill"
+              accessibilityLabel="Search destination, dates, and guests"
+            >
+              <View style={{ flex: 1, paddingRight: 8 }}>
+                <HsText variant="label" numberOfLines={1}>
+                  {searchFilter.city || 'Where to?'}
+                </HsText>
+                <HsText variant="caption" color={colors.muted} numberOfLines={1}>
+                  {searchSummary}
+                </HsText>
+              </View>
+              <View style={styles.searchCircle}>
+                <Ionicons name="search" size={18} color={colors.inkInverse} />
+              </View>
+            </Pressable>
+            <Pressable
+              onPress={() => setFiltersOpen(true)}
+              accessibilityLabel="Open filters and sort"
+              style={{
+                width: 48,
+                height: 48,
+                borderRadius: 24,
+                borderWidth: 1,
+                borderColor: activeFilterCount > 0 || advFilters.showTotalWithGst ? colors.ink : colors.border,
+                backgroundColor: activeFilterCount > 0 || advFilters.showTotalWithGst ? colors.ink : colors.surface,
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+            >
+              <Ionicons
+                name="options-outline"
+                size={20}
+                color={activeFilterCount > 0 || advFilters.showTotalWithGst ? colors.inkInverse : colors.ink}
+              />
+              {activeFilterCount > 0 ? (
+                <View
+                  style={{
+                    position: 'absolute',
+                    top: -3,
+                    right: -3,
+                    minWidth: 18,
+                    height: 18,
+                    borderRadius: 9,
+                    backgroundColor: colors.primary,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    paddingHorizontal: 4,
+                  }}
+                >
+                  <HsText variant="monoBold" color={colors.inkInverse} style={{ fontSize: 10 }}>
+                    {`${activeFilterCount}`}
+                  </HsText>
+                </View>
+              ) : null}
+            </Pressable>
+          </View>
 
           {/* Compact Stays | Scooties | Cars mode switcher */}
           <View style={styles.modeRow}>
@@ -327,6 +455,7 @@ export function ExploreScreen() {
                             key={stay.id}
                             stay={stay}
                             width={cardWidth}
+                            showTotalWithGst={advFilters.showTotalWithGst}
                             wishlisted={isWishlisted(stay.id)}
                             onPress={() => pushRoute({ name: 'STAY_DETAIL', stayId: stay.id })}
                             onToggleWishlist={() => toggleWishlist(stay.id)}
@@ -344,6 +473,7 @@ export function ExploreScreen() {
                         key={stay.id}
                         stay={stay}
                         width={cardWidth}
+                        showTotalWithGst={advFilters.showTotalWithGst}
                         wishlisted={isWishlisted(stay.id)}
                         onPress={() => pushRoute({ name: 'STAY_DETAIL', stayId: stay.id })}
                         onToggleWishlist={() => toggleWishlist(stay.id)}
@@ -353,6 +483,45 @@ export function ExploreScreen() {
                   </View>
                 )}
               </View>
+
+              {/* Recently Viewed Stays Rail */}
+              {recentlyViewedStays.length > 0 ? (
+                <View style={styles.sectionBlock}>
+                  <HsText variant="heading" style={{ marginBottom: 12 }}>
+                    Recently viewed
+                  </HsText>
+                  <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 12 }}>
+                    {recentlyViewedStays.map((rs) => (
+                      <Pressable
+                        key={rs.id}
+                        onPress={() => pushRoute({ name: 'STAY_DETAIL', stayId: rs.id })}
+                        style={{
+                          width: 200,
+                          borderRadius: radii.lg,
+                          borderWidth: 1,
+                          borderColor: colors.borderSubtle,
+                          backgroundColor: colors.surface,
+                          overflow: 'hidden',
+                        }}
+                      >
+                        <Image
+                          source={resolveImageSource(rs.photos[0], (rs.coverKey as 'goa') || 'goa')}
+                          style={{ width: 200, height: 112 }}
+                          resizeMode="cover"
+                        />
+                        <View style={{ padding: 10, gap: 2 }}>
+                          <HsText variant="label" numberOfLines={1}>
+                            {rs.title}
+                          </HsText>
+                          <HsText variant="caption" color={colors.muted} numberOfLines={1}>
+                            {`${rs.cityName} · ${formatPaiseInr(rs.nightlyPricePaise)}/nt`}
+                          </HsText>
+                        </View>
+                      </Pressable>
+                    ))}
+                  </ScrollView>
+                </View>
+              ) : null}
 
               {/* Explore Destinations Vertical Scrim Rail */}
               <View style={styles.sectionBlock}>
@@ -502,6 +671,24 @@ export function ExploreScreen() {
           )}
         </View>
       </ScrollView>
+
+      <ExploreFiltersModal
+        visible={filtersOpen}
+        value={advFilters}
+        availableAmenities={availableAmenities}
+        resultCount={filteredStays.length}
+        onApply={setAdvFilters}
+        onClose={() => setFiltersOpen(false)}
+      />
+
+      <NotificationsModal
+        visible={notifOpen}
+        data={data}
+        onOpenMessages={() => pushRoute({ name: 'MESSAGES' })}
+        onOpenTrips={() => setActiveTab('TRIPS')}
+        onOpenProfile={() => setActiveTab('PROFILE')}
+        onClose={() => setNotifOpen(false)}
+      />
     </View>
   );
 }

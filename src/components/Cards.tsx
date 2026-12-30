@@ -17,11 +17,13 @@ export function StayCard({
   isWishlisted,
   onToggleWishlist,
   onOpen,
+  showTotalWithGst = false,
 }: {
   stay: StayItem;
   isWishlisted: boolean;
   onToggleWishlist: () => void;
   onOpen: () => void;
+  showTotalWithGst?: boolean;
 }) {
   const badgeLabel = stay.hasHostRide
     ? "Ride at stay"
@@ -29,6 +31,10 @@ export function StayCard({
       ? "Partner live"
       : undefined;
   const badgeTone = stay.hasHostRide ? "green" : "neutral";
+  const gstPercent = stay.basePricePaise > 750000 ? 18 : 12;
+  const displayedPaise = showTotalWithGst
+    ? stay.basePricePaise + Math.round((stay.basePricePaise * gstPercent) / 100)
+    : stay.basePricePaise;
 
   return (
     <article
@@ -65,8 +71,10 @@ export function StayCard({
         </p>
 
         <p className="mt-1 font-mono-tabular text-[14px] font-bold text-[#1B1C1A]">
-          {formatPaiseInr(stay.basePricePaise)}
-          <span className="font-body text-[13px] font-normal text-[#58413C]"> / night</span>
+          {formatPaiseInr(displayedPaise)}
+          <span className="font-body text-[13px] font-normal text-[#58413C]">
+            {showTotalWithGst ? ` / night incl. ${gstPercent}% GST` : " / night"}
+          </span>
         </p>
       </div>
     </article>

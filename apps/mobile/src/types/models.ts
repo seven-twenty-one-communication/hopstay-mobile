@@ -23,18 +23,38 @@ export type BookingStatus =
   | 'COMPLETED'
   | 'CANCELLED';
 export type EnquiryStatus = 'PENDING' | 'CONFIRMED' | 'COMPLETED' | 'CANCELLED';
-export type TravellerTab = 'EXPLORE' | 'ASK_ME' | 'WISHLIST' | 'TRIPS' | 'PROFILE';
+export type TravellerTab = 'EXPLORE' | 'ASK_ME' | 'WISHLIST' | 'TRIPS' | 'MESSAGES' | 'PROFILE';
 export type PartnerTab = 'STAYS' | 'RIDES' | 'EXPLORE' | 'BOOKINGS' | 'MESSAGES';
 export type PaymentMethod = 'UPI' | 'CARD' | 'NETBANKING';
 export type KycDocType = 'AADHAAR' | 'PASSPORT' | 'VOTER_ID';
 export type DlClass = 'MCWG' | 'LMV' | 'BOTH';
 
+export interface UserNotificationPrefs {
+  bookingUpdates: boolean;
+  messages: boolean;
+  promotions: boolean;
+}
+
+export interface UserPrivacyPrefs {
+  showPublicReviews: boolean;
+  shareTripCityOnly: boolean;
+  marketingEmails: boolean;
+}
+
 export interface UserProfile {
   id: string;
   phone: string;
   displayName: string;
+  email?: string;
   isGuest: boolean;
   verifiedAt: string;
+  avatarUrl?: string;
+  bio?: string;
+  homeCity?: string;
+  emergencyContact?: string;
+  joinedAt?: string;
+  notificationPrefs?: UserNotificationPrefs;
+  privacyPrefs?: UserPrivacyPrefs;
   kycStatus: 'NONE' | 'PENDING' | 'VERIFIED_MASKED';
   kycDocType?: KycDocType;
   kycMaskedRef?: string;
@@ -183,6 +203,7 @@ export interface PersistedAppData {
   reviews: ReviewRecord[];
   messages: ChatMessage[];
   blockedDatesByStay: Record<string, string[]>;
+  recentlyViewedIds?: string[];
 }
 
 export interface DestinationCatalog {
@@ -289,4 +310,5 @@ export type AppRoute =
   | { name: 'DESTINATION'; cityName: string }
   | { name: 'STAY_DETAIL'; stayId: string }
   | { name: 'RIDE_BOOKING'; stayId?: string; preselectedVehicleId?: string; initialFilter?: 'ALL' | 'TWO_WHEELER' | 'CAR' }
-  | { name: 'CHECKOUT'; stayId: string };
+  | { name: 'CHECKOUT'; stayId: string }
+  | { name: 'MESSAGES' };

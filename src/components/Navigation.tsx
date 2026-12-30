@@ -6,9 +6,9 @@ import {
   Heart,
   Luggage,
   MapPin,
+  MessageSquare,
   Minus,
   Plus,
-  Sparkles,
   User,
   X,
 } from "lucide-react";
@@ -18,18 +18,20 @@ import { formatShortDate, localDateKey, todayInIndia } from "../utils/money";
 
 const NAV_ITEMS: Array<{ key: TravellerTab; label: string; icon: React.ComponentType<{ className?: string }> }> = [
   { key: "explore", label: "Explore", icon: Compass },
-  { key: "askme", label: "Ask Me", icon: Sparkles },
   { key: "wishlist", label: "Wishlist", icon: Heart },
   { key: "trips", label: "Trips", icon: Luggage },
+  { key: "messages", label: "Messages", icon: MessageSquare },
   { key: "profile", label: "Profile", icon: User },
 ];
 
 export function TravellerNav({
   activeTab,
   onSelect,
+  messageCount = 0,
 }: {
   activeTab: TravellerTab;
   onSelect: (tab: TravellerTab) => void;
+  messageCount?: number;
 }) {
   return (
     <>
@@ -40,7 +42,7 @@ export function TravellerNav({
       >
         {NAV_ITEMS.map(({ key, label, icon: Icon }) => {
           const active = activeTab === key;
-          const activeColor = key === "askme" ? "text-[#00647D]" : "text-[#A6331B]";
+          const activeColor = "text-[#A6331B]";
           return (
             <button
               key={key}
@@ -52,7 +54,14 @@ export function TravellerNav({
                 active ? activeColor : "text-[#58413C] hover:text-[#1B1C1A]"
               }`}
             >
-              <Icon className={`h-5 w-5 ${active ? "stroke-[2.4]" : "stroke-[1.8]"}`} />
+              <span className="relative flex items-center justify-center">
+                <Icon className={`h-5 w-5 ${active ? "stroke-[2.4]" : "stroke-[1.8]"}`} />
+                {key === "messages" && messageCount > 0 ? (
+                  <span className="absolute -top-1.5 -right-2 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[#A6331B] px-1 font-mono-tabular text-[9px] font-bold text-white">
+                    {messageCount}
+                  </span>
+                ) : null}
+              </span>
               <span className={`truncate text-[11px] leading-tight ${active ? "font-semibold" : "font-medium"}`}>
                 {label}
               </span>
@@ -91,7 +100,14 @@ export function TravellerNav({
                     : "text-[#58413C] hover:bg-[#F5F3F0] hover:text-[#1B1C1A]"
                 }`}
               >
-                <Icon className={`h-5 w-5 ${active ? "stroke-[2.4]" : "stroke-[1.8]"}`} />
+                <span className="relative flex items-center justify-center">
+                  <Icon className={`h-5 w-5 ${active ? "stroke-[2.4]" : "stroke-[1.8]"}`} />
+                  {key === "messages" && messageCount > 0 ? (
+                    <span className="absolute -top-1.5 -right-2 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[#A6331B] px-1 font-mono-tabular text-[9px] font-bold text-white">
+                      {messageCount}
+                    </span>
+                  ) : null}
+                </span>
                 <span className={`text-[11px] leading-none ${active ? "font-semibold" : "font-medium"}`}>
                   {label}
                 </span>

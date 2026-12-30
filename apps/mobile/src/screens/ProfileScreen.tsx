@@ -1,18 +1,37 @@
 import React, { useState } from 'react';
 import {
+  Image,
   Pressable,
   ScrollView,
   StyleSheet,
-  TextInput,
   useWindowDimensions,
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import * as ImagePicker from 'expo-image-picker';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { breakpoints, colors, fonts, maxWidths, radii, spacing } from '../theme/tokens';
+import { breakpoints, colors, maxWidths, radii, spacing } from '../theme/tokens';
 import { useHopstay } from '../state/HopstayContext';
 import { ConfirmModal, HsText } from '../components/Primitives';
 import { DigiLockerKycModal } from '../components/BookingModals';
+import {
+  AccountSettingsModal,
+  GetHelpModal,
+  LegalModal,
+  PrivacyModal,
+  ReferralModal,
+  ViewProfileModal,
+} from '../components/ProfileModals';
+
+type ActiveProfileModal =
+  | null
+  | 'VIEW'
+  | 'SETTINGS'
+  | 'HELP'
+  | 'REFER_FRIEND'
+  | 'REFER_HOST'
+  | 'PRIVACY'
+  | 'LEGAL';
 
 export function ProfileScreen() {
   const { width } = useWindowDimensions();
@@ -22,25 +41,50 @@ export function ProfileScreen() {
     profile,
     data,
     openAuthPrompt,
-    updateDisplayName,
+    updateProfile,
     verifyMaskedKyc,
     verifyDrivingLicence,
     enterPartnerMode,
     signOut,
     deleteAccountAndReset,
+    pushRoute,
+    showToast,
   } = useHopstay();
 
-  const [editingName, setEditingName] = useState(false);
-  const [nameDraft, setNameDraft] = useState(profile?.displayName ?? '');
   const [kycModalOpen, setKycModalOpen] = useState(false);
   const [confirmSignOut, setConfirmSignOut] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
+  const [activeModal, setActiveModal] = useState<ActiveProfileModal>(null);
 
+  const isSignedIn = Boolean(profile && !profile.isGuest);
   const partnerCount =
     data.hostListings.length + data.partnerVehicles.length + data.partnerGuides.length;
   const bookingCount = data.bookings.length + data.vehicleEnquiries.length;
-
+  const threadCount = new Set(data.messages.map((m) => m.threadId)).size;
   const initial = (profile?.displayName || 'H').slice(0, 1).toUpperCase();
+
+  const pickProfilePhoto = async () => {
+    if (!isSignedIn) {
+      openAuthPrompt();
+      return;
+    }
+    const result = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ['images'],
+      allowsMultipleSelection: false,
+      quality: 1, // Preserve full original resolution
+      exif: false,
+    });
+    if (result.canceled || !result.assets?.[0]?.uri) return;
+    updateProfile({ avatarUrl: result.assets[0].uri });
+  };
+
+  const openAuthOr = (modal: Exclude<ActiveProfileModal, null>) => {
+    if (!isSignedIn) {
+      openAuthPrompt();
+      return;
+    }
+    setActiveModal(modal);
+  };
 
   return (
     <View style={styles.root}>
@@ -49,6 +93,18 @@ export function ProfileScreen() {
           <HsText variant="display" style={{ fontSize: 26 }}>
             Profile
           </HsText>
+          {isSignedIn ? (
+            <Pressable
+              onPress={() => setConfirmSignOut(true)}
+              style={styles.headerLogoutBtn}
+              accessibilityLabel="Log out"
+            >
+              <Ionicons name="log-out-outline" size={16} color={colors.ink} />
+              <HsText variant="caption" style={{ fontWeight: '700' }}>
+                Log out
+              </HsText>
+            </Pressable>
+          ) : null}
         </View>
       </View>
 
@@ -59,68 +115,81 @@ export function ProfileScreen() {
         ]}
       >
         <View style={{ width: '100%', maxWidth: maxWidths.narrow, gap: 16 }}>
-          {/* Identity Card */}
+          {/* Identity Card with Full-Res Profile Photo Upload */}
           <View style={styles.identityCard}>
-            <View style={styles.avatar}>
-              <HsText variant="display" color={colors.inkInverse} style={{ fontSize: 24 }}>
-                {initial}
-              </HsText>
-            </View>
-            <View style={{ flex: 1, gap: 3 }}>
-              {editingName ? (
-                <View style={styles.editNameRow}>
-                  <TextInput
-                    value={nameDraft}
-                    onChangeText={setNameDraft}
-                    style={styles.nameInput}
-                    autoFocus
+            <View style={styles.identityTopRow}>
+              <Pressable
+                onPress={() => void pickProfilePhoto()}
+                style={styles.avatarWrap}
+                accessibilityLabel="Change profile photo"
+              >
+                {profile?.avatarUrl ? (
+                  <Image source={{ uri: profile.avatarUrl }} style={styles.avatarImg} />
+                ) : (
+                  <View style={styles.avatar}>
+                    <HsText variant="display" color={colors.inkInverse} style={{ fontSize: 24 }}>
+                      {initial}
+                    </HsText>
+                  </View>
+                )}
+                <View style={styles.cameraBadge}>
+                  <Ionicons name="camera" size={13} color={colors.inkInverse} />
+                </View>
+              </Pressable>
+
+              <View style={{ flex: 1, gap: 3 }}>
+                <HsText variant="heading" numberOfLines={1}>
+                  {profile?.displayName || 'Guest Explorer'}
+                </HsText>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                  <Ionicons
+                    name={isSignedIn ? 'checkmark-circle' : 'person-outline'}
+                    size={15}
+                    color={isSignedIn ? colors.secondary : colors.muted}
                   />
+                  <HsText variant="mono" color={colors.muted} style={{ fontSize: 12 }}>
+                    {isSignedIn
+                      ? `${profile?.phone}${profile?.homeCity ? ` · ${profile.homeCity}` : ''}`
+                      : 'Guest mode · Sign in to book'}
+                  </HsText>
+                </View>
+                {profile?.avatarUrl && isSignedIn ? (
                   <Pressable
-                    onPress={() => {
-                      updateDisplayName(nameDraft);
-                      setEditingName(false);
-                    }}
-                    style={styles.saveNameBtn}
+                    onPress={() => updateProfile({ avatarUrl: undefined })}
+                    hitSlop={8}
+                    style={{ alignSelf: 'flex-start', marginTop: 2 }}
                   >
-                    <HsText variant="caption" color={colors.inkInverse}>
-                      Save
+                    <HsText variant="caption" color={colors.error} style={{ fontWeight: '700' }}>
+                      Remove photo
                     </HsText>
                   </Pressable>
-                </View>
-              ) : (
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                  <HsText variant="heading" numberOfLines={1}>
-                    {profile?.displayName || 'Guest Explorer'}
-                  </HsText>
-                  {profile && !profile.isGuest ? (
-                    <Pressable
-                      onPress={() => {
-                        setNameDraft(profile.displayName);
-                        setEditingName(true);
-                      }}
-                      hitSlop={8}
-                      accessibilityLabel="Edit display name"
-                    >
-                      <Ionicons name="pencil-outline" size={16} color={colors.muted} />
-                    </Pressable>
-                  ) : null}
-                </View>
-              )}
-
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                <Ionicons
-                  name={profile && !profile.isGuest ? 'checkmark-circle' : 'person-outline'}
-                  size={15}
-                  color={profile && !profile.isGuest ? colors.secondary : colors.muted}
-                />
-                <HsText variant="mono" color={colors.muted} style={{ fontSize: 12 }}>
-                  {profile && !profile.isGuest ? profile.phone : 'Guest mode · Sign in to book'}
-                </HsText>
+                ) : null}
               </View>
             </View>
+
+            {isSignedIn ? (
+              <View style={styles.identityActions}>
+                <Pressable
+                  onPress={() => setActiveModal('VIEW')}
+                  style={styles.outlineActionBtn}
+                >
+                  <HsText variant="caption" style={{ fontWeight: '700' }}>
+                    View profile
+                  </HsText>
+                </Pressable>
+                <Pressable
+                  onPress={() => setActiveModal('SETTINGS')}
+                  style={styles.darkActionBtn}
+                >
+                  <HsText variant="caption" color={colors.inkInverse} style={{ fontWeight: '700' }}>
+                    Edit profile
+                  </HsText>
+                </Pressable>
+              </View>
+            ) : null}
           </View>
 
-          {!profile || profile.isGuest ? (
+          {!isSignedIn ? (
             <Pressable onPress={() => openAuthPrompt()} style={styles.signInBanner}>
               <View style={{ flex: 1 }}>
                 <HsText variant="subheading" color={colors.inkInverse}>
@@ -176,13 +245,15 @@ export function ProfileScreen() {
               </View>
               <Pressable
                 onPress={() => {
-                  if (!profile || profile.isGuest) openAuthPrompt();
+                  if (!isSignedIn) openAuthPrompt();
                   else setKycModalOpen(true);
                 }}
                 style={styles.verifyBtn}
               >
                 <HsText variant="caption" color={colors.inkInverse} style={{ fontWeight: '700' }}>
-                  {profile?.kycStatus === 'VERIFIED_MASKED' && profile?.dlVerified ? 'Update' : 'Verify'}
+                  {profile?.kycStatus === 'VERIFIED_MASKED' && profile?.dlVerified
+                    ? 'Update'
+                    : 'Verify'}
                 </HsText>
               </Pressable>
             </View>
@@ -191,17 +262,31 @@ export function ProfileScreen() {
               <View
                 style={[
                   styles.kycPill,
-                  profile?.kycStatus === 'VERIFIED_MASKED' ? styles.kycPillOk : styles.kycPillPending,
+                  profile?.kycStatus === 'VERIFIED_MASKED'
+                    ? styles.kycPillOk
+                    : styles.kycPillPending,
                 ]}
               >
                 <Ionicons
-                  name={profile?.kycStatus === 'VERIFIED_MASKED' ? 'checkmark-circle' : 'time-outline'}
+                  name={
+                    profile?.kycStatus === 'VERIFIED_MASKED'
+                      ? 'checkmark-circle'
+                      : 'time-outline'
+                  }
                   size={13}
-                  color={profile?.kycStatus === 'VERIFIED_MASKED' ? colors.secondarySoftInk : colors.muted}
+                  color={
+                    profile?.kycStatus === 'VERIFIED_MASKED'
+                      ? colors.secondarySoftInk
+                      : colors.muted
+                  }
                 />
                 <HsText
                   variant="mono"
-                  color={profile?.kycStatus === 'VERIFIED_MASKED' ? colors.secondarySoftInk : colors.muted}
+                  color={
+                    profile?.kycStatus === 'VERIFIED_MASKED'
+                      ? colors.secondarySoftInk
+                      : colors.muted
+                  }
                   style={{ fontSize: 11 }}
                 >
                   {profile?.kycStatus === 'VERIFIED_MASKED'
@@ -241,7 +326,12 @@ export function ProfileScreen() {
             </HsText>
 
             <Pressable
-              onPress={() => enterPartnerMode(data.partnerFocus === 'UNSET' ? 'UNSET' : data.partnerFocus, 'STAYS')}
+              onPress={() =>
+                enterPartnerMode(
+                  data.partnerFocus === 'UNSET' ? 'UNSET' : data.partnerFocus,
+                  'STAYS'
+                )
+              }
               style={styles.menuRow}
               testID="profile_partner_mode_btn"
             >
@@ -277,19 +367,162 @@ export function ProfileScreen() {
             </Pressable>
           </View>
 
-          {/* Account Actions */}
+          {/* Account & Referrals */}
           <View style={styles.card}>
-            <Pressable onPress={() => setConfirmSignOut(true)} style={styles.menuRow}>
-              <Ionicons name="log-out-outline" size={20} color={colors.ink} />
-              <HsText variant="label" style={{ flex: 1 }}>
-                Sign out
-              </HsText>
+            <HsText
+              variant="caption"
+              color={colors.muted}
+              style={{ fontWeight: '700', letterSpacing: 0.6, marginBottom: 6 }}
+            >
+              ACCOUNT & REFERRALS
+            </HsText>
+
+            <Pressable onPress={() => pushRoute({ name: 'MESSAGES' })} style={styles.menuRow}>
+              <Ionicons name="chatbubbles-outline" size={21} color={colors.primary} />
+              <View style={{ flex: 1 }}>
+                <HsText variant="label">Messages</HsText>
+                <HsText variant="caption" color={colors.muted}>
+                  Chats with stay hosts & ride partners
+                </HsText>
+              </View>
+              {threadCount > 0 ? (
+                <View style={styles.rewardPillSoft}>
+                  <HsText variant="monoBold" color={colors.primary} style={{ fontSize: 11 }}>
+                    {`${threadCount}`}
+                  </HsText>
+                </View>
+              ) : null}
               <Ionicons name="chevron-forward" size={18} color={colors.muted} />
             </Pressable>
+
             <View style={styles.divider} />
-            <Pressable onPress={() => setConfirmReset(true)} style={styles.menuRow}>
-              <Ionicons name="trash-outline" size={20} color={colors.error} />
-              <HsText variant="label" color={colors.error} style={{ flex: 1 }}>
+
+            <Pressable onPress={() => openAuthOr('VIEW')} style={styles.menuRow}>
+              <Ionicons name="person-circle-outline" size={21} color={colors.ink} />
+              <View style={{ flex: 1 }}>
+                <HsText variant="label">View profile</HsText>
+                <HsText variant="caption" color={colors.muted}>
+                  Public photo, badges & reviews
+                </HsText>
+              </View>
+              <Ionicons name="chevron-forward" size={18} color={colors.muted} />
+            </Pressable>
+
+            <View style={styles.divider} />
+
+            <Pressable onPress={() => openAuthOr('SETTINGS')} style={styles.menuRow}>
+              <Ionicons name="settings-outline" size={21} color={colors.ink} />
+              <View style={{ flex: 1 }}>
+                <HsText variant="label">Account settings</HsText>
+                <HsText variant="caption" color={colors.muted}>
+                  Name, email, emergency contact & alerts
+                </HsText>
+              </View>
+              <Ionicons name="chevron-forward" size={18} color={colors.muted} />
+            </Pressable>
+
+            <View style={styles.divider} />
+
+            <Pressable onPress={() => openAuthOr('REFER_FRIEND')} style={styles.menuRow}>
+              <Ionicons name="gift-outline" size={21} color={colors.primary} />
+              <View style={{ flex: 1 }}>
+                <HsText variant="label">Refer a friend</HsText>
+                <HsText variant="caption" color={colors.muted}>
+                  Earn ₹500 travel credit
+                </HsText>
+              </View>
+              <View style={styles.rewardPillSoft}>
+                <HsText variant="monoBold" color={colors.primary} style={{ fontSize: 11 }}>
+                  ₹500
+                </HsText>
+              </View>
+              <Ionicons name="chevron-forward" size={18} color={colors.muted} />
+            </Pressable>
+
+            <View style={styles.divider} />
+
+            <Pressable onPress={() => openAuthOr('REFER_HOST')} style={styles.menuRow}>
+              <Ionicons name="home-outline" size={21} color={colors.ink} />
+              <View style={{ flex: 1 }}>
+                <HsText variant="label">Refer a host</HsText>
+                <HsText variant="caption" color={colors.muted}>
+                  Invite a stay or yellow-plate partner
+                </HsText>
+              </View>
+              <View style={styles.rewardPillYellow}>
+                <HsText variant="monoBold" color={colors.plateInk} style={{ fontSize: 11 }}>
+                  ₹2,000
+                </HsText>
+              </View>
+              <Ionicons name="chevron-forward" size={18} color={colors.muted} />
+            </Pressable>
+          </View>
+
+          {/* Support & Legal */}
+          <View style={styles.card}>
+            <HsText
+              variant="caption"
+              color={colors.muted}
+              style={{ fontWeight: '700', letterSpacing: 0.6, marginBottom: 6 }}
+            >
+              SUPPORT & LEGAL
+            </HsText>
+
+            <Pressable onPress={() => setActiveModal('HELP')} style={styles.menuRow}>
+              <Ionicons name="help-circle-outline" size={21} color={colors.ai} />
+              <View style={{ flex: 1 }}>
+                <HsText variant="label">Get help</HsText>
+                <HsText variant="caption" color={colors.muted}>
+                  FAQs, 24×7 support & 112 SOS
+                </HsText>
+              </View>
+              <Ionicons name="chevron-forward" size={18} color={colors.muted} />
+            </Pressable>
+
+            <View style={styles.divider} />
+
+            <Pressable onPress={() => openAuthOr('PRIVACY')} style={styles.menuRow}>
+              <Ionicons name="lock-closed-outline" size={21} color={colors.secondary} />
+              <View style={{ flex: 1 }}>
+                <HsText variant="label">Privacy</HsText>
+                <HsText variant="caption" color={colors.muted}>
+                  Masked KYC & visibility controls
+                </HsText>
+              </View>
+              <Ionicons name="chevron-forward" size={18} color={colors.muted} />
+            </Pressable>
+
+            <View style={styles.divider} />
+
+            <Pressable onPress={() => setActiveModal('LEGAL')} style={styles.menuRow}>
+              <Ionicons name="document-text-outline" size={21} color={colors.ink} />
+              <View style={{ flex: 1 }}>
+                <HsText variant="label">Legal</HsText>
+                <HsText variant="caption" color={colors.muted}>
+                  Terms, refunds & GST compliance
+                </HsText>
+              </View>
+              <Ionicons name="chevron-forward" size={18} color={colors.muted} />
+            </Pressable>
+          </View>
+
+          {/* Session Actions */}
+          <View style={[styles.card, { gap: 10 }]}>
+            {isSignedIn ? (
+              <Pressable
+                onPress={() => setConfirmSignOut(true)}
+                style={styles.logoutBtn}
+              >
+                <Ionicons name="log-out-outline" size={18} color={colors.ink} />
+                <HsText variant="label">Log out</HsText>
+              </Pressable>
+            ) : null}
+            <Pressable
+              onPress={() => setConfirmReset(true)}
+              style={styles.deleteBtn}
+            >
+              <Ionicons name="trash-outline" size={18} color={colors.error} />
+              <HsText variant="label" color={colors.error}>
                 Delete account & reset data
               </HsText>
             </Pressable>
@@ -313,11 +546,55 @@ export function ProfileScreen() {
         onClose={() => setKycModalOpen(false)}
       />
 
+      <ViewProfileModal
+        visible={activeModal === 'VIEW'}
+        profile={profile}
+        bookingsCount={bookingCount}
+        partnerCount={partnerCount}
+        reviews={data.reviews}
+        onChangePhoto={() => void pickProfilePhoto()}
+        onOpenSettings={() => setActiveModal('SETTINGS')}
+        onClose={() => setActiveModal(null)}
+      />
+
+      <AccountSettingsModal
+        visible={activeModal === 'SETTINGS'}
+        profile={profile}
+        onSave={(patch) => updateProfile(patch)}
+        onClose={() => setActiveModal(null)}
+      />
+
+      <GetHelpModal
+        visible={activeModal === 'HELP'}
+        onToast={showToast}
+        onClose={() => setActiveModal(null)}
+      />
+
+      <ReferralModal
+        visible={activeModal === 'REFER_FRIEND' || activeModal === 'REFER_HOST'}
+        mode={activeModal === 'REFER_HOST' ? 'HOST' : 'FRIEND'}
+        displayName={profile?.displayName ?? 'Hopstay'}
+        onClose={() => setActiveModal(null)}
+      />
+
+      <PrivacyModal
+        visible={activeModal === 'PRIVACY'}
+        profile={profile}
+        onSavePrivacy={(privacyPrefs) => updateProfile({ privacyPrefs })}
+        onRequestDelete={() => setConfirmReset(true)}
+        onClose={() => setActiveModal(null)}
+      />
+
+      <LegalModal
+        visible={activeModal === 'LEGAL'}
+        onClose={() => setActiveModal(null)}
+      />
+
       <ConfirmModal
         visible={confirmSignOut}
-        title="Sign out of Hopstay?"
+        title="Log out of Hopstay?"
         message="Your saved bookings and Partner listings remain stored locally on this device."
-        confirmLabel="Sign out"
+        confirmLabel="Log out"
         onCancel={() => setConfirmSignOut(false)}
         onConfirm={() => {
           setConfirmSignOut(false);
@@ -351,11 +628,24 @@ const styles = StyleSheet.create({
     paddingBottom: 14,
     alignItems: 'center',
   },
-  headerInner: { width: '100%' },
-  scrollBody: { padding: spacing.lg, alignItems: 'center' },
-  identityCard: {
+  headerInner: {
+    width: '100%',
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  headerLogoutBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: radii.pill,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+  },
+  scrollBody: { padding: spacing.lg, alignItems: 'center' },
+  identityCard: {
     gap: 14,
     backgroundColor: colors.surface,
     padding: spacing.lg,
@@ -363,31 +653,55 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.borderSubtle,
   },
+  identityTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 14,
+  },
+  avatarWrap: { position: 'relative' },
   avatar: {
-    width: 56,
-    height: 56,
-    borderRadius: 28,
+    width: 64,
+    height: 64,
+    borderRadius: 32,
     backgroundColor: colors.primary,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  editNameRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  nameInput: {
+  avatarImg: {
+    width: 64,
+    height: 64,
+    borderRadius: 32,
+  },
+  cameraBadge: {
+    position: 'absolute',
+    right: -2,
+    bottom: -2,
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    backgroundColor: colors.ink,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 2,
+    borderColor: colors.surface,
+  },
+  identityActions: { flexDirection: 'row', gap: 10 },
+  outlineActionBtn: {
     flex: 1,
+    minHeight: 40,
+    borderRadius: radii.pill,
     borderWidth: 1,
     borderColor: colors.border,
-    borderRadius: radii.md,
-    paddingHorizontal: 10,
-    minHeight: 38,
-    fontFamily: fonts.body,
-    color: colors.ink,
     backgroundColor: colors.canvas,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  saveNameBtn: {
-    backgroundColor: colors.primary,
-    paddingHorizontal: 12,
-    minHeight: 38,
-    borderRadius: radii.md,
+  darkActionBtn: {
+    flex: 1,
+    minHeight: 40,
+    borderRadius: radii.pill,
+    backgroundColor: colors.ink,
+    alignItems: 'center',
     justifyContent: 'center',
   },
   signInBanner: {
@@ -454,7 +768,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
-    minHeight: 46,
+    minHeight: 48,
   },
   menuIcon: {
     width: 38,
@@ -463,9 +777,41 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  rewardPillSoft: {
+    backgroundColor: colors.primarySoft,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: radii.pill,
+  },
+  rewardPillYellow: {
+    backgroundColor: colors.plateYellow,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: radii.pill,
+  },
   divider: {
     height: 1,
     backgroundColor: colors.borderSubtle,
     marginVertical: 10,
+  },
+  logoutBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    minHeight: 46,
+    borderRadius: radii.pill,
+    borderWidth: 1,
+    borderColor: colors.ink,
+    backgroundColor: colors.surface,
+  },
+  deleteBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    minHeight: 44,
+    borderRadius: radii.pill,
+    backgroundColor: colors.errorSoft,
   },
 });

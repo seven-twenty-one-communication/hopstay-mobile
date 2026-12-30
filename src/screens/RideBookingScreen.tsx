@@ -7,6 +7,7 @@ import {
   FileText,
   Home,
   IdCard,
+  MessageSquare,
   ShieldCheck,
   Tag,
 } from "lucide-react";
@@ -15,6 +16,7 @@ import { useHopstay } from "../context/HopstayContext";
 import { PhotoFrame } from "../components/Media";
 import { YellowPlateBadge } from "../components/Cards";
 import {
+  ChatModal,
   DigiLockerKycSheet,
   PaymentSheet,
   TaxInvoiceModal,
@@ -49,6 +51,7 @@ export function RideBookingScreen({
     verifyDigiLockerKyc,
     verifyDrivingLicence,
     createRideBooking,
+    sendChatMessage,
     selectTravellerTab,
   } = useHopstay();
 
@@ -87,6 +90,7 @@ export function RideBookingScreen({
   const [showKycSheet, setShowKycSheet] = useState(false);
   const [showPaymentSheet, setShowPaymentSheet] = useState(false);
   const [showInvoice, setShowInvoice] = useState(false);
+  const [showChat, setShowChat] = useState(false);
   const [confirmed, setConfirmed] = useState<VehicleEnquiryRecord | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -291,6 +295,14 @@ export function RideBookingScreen({
                     <span>· {selectedVehicle.helmetsIncluded} helmets included</span>
                   ) : null}
                 </div>
+                <button
+                  type="button"
+                  onClick={() => (isSignedIn ? setShowChat(true) : openAuth())}
+                  className="mt-1 inline-flex min-h-[40px] items-center gap-2 rounded-full border border-[#1B1C1A] bg-white px-4 text-xs font-semibold text-[#1B1C1A] hover:bg-[#F5F3F0]"
+                >
+                  <MessageSquare className="h-3.5 w-3.5 text-[#A6331B]" />
+                  Message partner
+                </button>
               </div>
             </div>
 
@@ -601,6 +613,23 @@ export function RideBookingScreen({
 
       {showInvoice && confirmed ? (
         <TaxInvoiceModal rideBooking={confirmed} onClose={() => setShowInvoice(false)} />
+      ) : null}
+
+      {showChat && selectedVehicle ? (
+        <ChatModal
+          subjectTitle={selectedVehicle.title}
+          viewerRole="TRAVELLER"
+          messages={data.messages.filter((m) => m.threadId === `ride_${selectedVehicle.id}`)}
+          onSend={(text) =>
+            sendChatMessage({
+              threadId: `ride_${selectedVehicle.id}`,
+              subjectTitle: selectedVehicle.title,
+              sender: "TRAVELLER",
+              text,
+            })
+          }
+          onClose={() => setShowChat(false)}
+        />
       ) : null}
     </div>
   );

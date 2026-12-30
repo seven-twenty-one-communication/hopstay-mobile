@@ -26,6 +26,7 @@ export function TripsScreen() {
     submitReview,
     sendChatMessage,
     setActiveTab,
+    pushRoute,
   } = useHopstay();
 
   const [segment, setSegment] = useState<'UPCOMING' | 'PAST'>('UPCOMING');
@@ -67,13 +68,51 @@ export function TripsScreen() {
     ? data.messages.filter((m) => m.threadId === chatTarget.threadId)
     : [];
 
+  const threadCount = new Set(data.messages.map((m) => m.threadId)).size;
+
   return (
     <View style={styles.root}>
       <View style={[styles.header, { paddingTop: Math.max(insets.top, 10) }]}>
         <View style={[styles.headerInner, { maxWidth: maxWidths.narrow }]}>
-          <HsText variant="display" style={{ fontSize: 26 }}>
-            Trips
-          </HsText>
+          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+            <HsText variant="display" style={{ fontSize: 26 }}>
+              Trips
+            </HsText>
+            <Pressable
+              onPress={() => pushRoute({ name: 'MESSAGES' })}
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 6,
+                borderWidth: 1,
+                borderColor: colors.border,
+                borderRadius: radii.pill,
+                paddingHorizontal: 12,
+                paddingVertical: 7,
+                backgroundColor: colors.surface,
+              }}
+              accessibilityLabel="Open host messages"
+            >
+              <Ionicons name="chatbubbles-outline" size={16} color={colors.primary} />
+              <HsText variant="caption" style={{ fontWeight: '700' }}>
+                Messages
+              </HsText>
+              {threadCount > 0 ? (
+                <View
+                  style={{
+                    backgroundColor: colors.primary,
+                    borderRadius: 10,
+                    paddingHorizontal: 6,
+                    paddingVertical: 2,
+                  }}
+                >
+                  <HsText variant="monoBold" color={colors.inkInverse} style={{ fontSize: 10 }}>
+                    {`${threadCount}`}
+                  </HsText>
+                </View>
+              ) : null}
+            </Pressable>
+          </View>
           <View style={styles.segmentRow}>
             {(['UPCOMING', 'PAST'] as const).map((s) => {
               const active = segment === s;

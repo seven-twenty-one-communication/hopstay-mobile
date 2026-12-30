@@ -1,7 +1,8 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Pressable,
   ScrollView,
+  Share,
   StyleSheet,
   useWindowDimensions,
   View,
@@ -14,6 +15,7 @@ import { useHopstay } from '../state/HopstayContext';
 import { HsText, PhotoCarousel } from '../components/Primitives';
 import { VehicleCard } from '../components/Cards';
 import { ChatModal } from '../components/BookingModals';
+import { AmenitiesModal, ReportListingModal } from '../components/AirbnbModals';
 
 export function StayDetailScreen({ stayId }: { stayId: string }) {
   const { width } = useWindowDimensions();
@@ -30,10 +32,18 @@ export function StayDetailScreen({ stayId }: { stayId: string }) {
     isWishlisted,
     openLightbox,
     sendChatMessage,
+    recordViewedStay,
+    showToast,
   } = useHopstay();
   const [showChat, setShowChat] = useState(false);
+  const [showAllAmenities, setShowAllAmenities] = useState(false);
+  const [showReport, setShowReport] = useState(false);
 
   const stay = allStays.find((s) => s.id === stayId);
+
+  useEffect(() => {
+    if (stay) recordViewedStay(stay.id);
+  }, [stay?.id, recordViewedStay]);
   if (!stay) {
     return (
       <View style={[styles.missingWrap, { paddingTop: insets.top }]}>
@@ -80,19 +90,33 @@ export function StayDetailScreen({ stayId }: { stayId: string }) {
               >
                 <Ionicons name="arrow-back" size={20} color={colors.inkInverse} />
               </Pressable>
-              <Pressable
-                onPress={() => toggleWishlist(stay.id)}
-                style={styles.roundBtn}
-                accessibilityLabel={isWishlisted(stay.id) ? 'Remove from wishlist' : 'Save to wishlist'}
-                hitSlop={8}
-                testID="stay_detail_heart"
-              >
-                <Ionicons
-                  name={isWishlisted(stay.id) ? 'heart' : 'heart-outline'}
-                  size={20}
-                  color={isWishlisted(stay.id) ? colors.primary : colors.inkInverse}
-                />
-              </Pressable>
+              <View style={{ flexDirection: 'row', gap: 8 }}>
+                <Pressable
+                  onPress={() => {
+                    void Share.share({
+                      message: `Check out ${stay.title} in ${stay.cityName} on Hopstay — from ${formatPaiseInr(stay.nightlyPricePaise)}/night.`,
+                    });
+                  }}
+                  style={styles.roundBtn}
+                  accessibilityLabel="Share listing"
+                  hitSlop={8}
+                >
+                  <Ionicons name="share-outline" size={19} color={colors.inkInverse} />
+                </Pressable>
+                <Pressable
+                  onPress={() => toggleWishlist(stay.id)}
+                  style={styles.roundBtn}
+                  accessibilityLabel={isWishlisted(stay.id) ? 'Remove from wishlist' : 'Save to wishlist'}
+                  hitSlop={8}
+                  testID="stay_detail_heart"
+                >
+                  <Ionicons
+                    name={isWishlisted(stay.id) ? 'heart' : 'heart-outline'}
+                    size={20}
+                    color={isWishlisted(stay.id) ? colors.primary : colors.inkInverse}
+                  />
+                </Pressable>
+              </View>
             </View>
             <Pressable
               onPress={() => openLightbox(stay.photos, 0, stay.title)}
@@ -146,36 +170,75 @@ export function StayDetailScreen({ stayId }: { stayId: string }) {
           <HsText variant="body" color={colors.ink}>
             {stay.description}
           </HsText>
-          <Pressable
-            onPress={() => (profile && !profile.isGuest ? setShowChat(true) : openAuthPrompt())}
+          <View
             style={{
-              flexDirection: 'row',
-              alignItems: 'center',
-              alignSelf: 'flex-start',
-              gap: 6,
-              marginTop: 12,
-              paddingHorizontal: 14,
-              minHeight: 40,
-              borderRadius: radii.pill,
+              marginTop: 14,
+              padding: 14,
+              borderRadius: radii.lg,
               borderWidth: 1,
               borderColor: colors.border,
               backgroundColor: colors.surface,
+              gap: 12,
             }}
           >
-            <Ionicons name="chatbubble-outline" size={16} color={colors.primary} />
-            <HsText variant="label" color={colors.ink}>
-              Message host
-            </HsText>
-          </Pressable>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+              <View
+                style={{
+                  width: 44,
+                  height: 44,
+                  borderRadius: 22,
+                  backgroundColor: colors.ink,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}
+              >
+                <HsText variant="heading" color={colors.inkInverse} style={{ fontSize: 18 }}>
+                  {(stay.hostName || stay.cityName).slice(0, 1).toUpperCase()}
+                </HsText>
+              </View>
+              <View style={{ flex: 1 }}>
+                <HsText variant="label" numberOfLines={1}>
+                  {`Hosted by ${stay.hostName || 'Verified Host'}`}
+                </HsText>
+                <HsText variant="caption" color={colors.muted}>
+                  Verified host · Typically replies within 1 hour
+                </HsText>
+              </View>
+            </View>
+            <Pressable
+              onPress={() => (profile && !profile.isGuest ? setShowChat(true) : openAuthPrompt())}
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: 6,
+                minHeight: 42,
+                borderRadius: radii.pill,
+                borderWidth: 1,
+                borderColor: colors.ink,
+                backgroundColor: colors.surface,
+              }}
+            >
+              <Ionicons name="chatbubble-outline" size={16} color={colors.primary} />
+              <HsText variant="label" color={colors.ink}>
+                Message host
+              </HsText>
+            </Pressable>
+          </View>
 
           <View style={styles.divider} />
 
           {/* Amenities */}
-          <HsText variant="heading" style={{ marginBottom: 10 }}>
-            Amenities
-          </HsText>
+          <View style={styles.sectionHeader}>
+            <HsText variant="heading">Amenities</HsText>
+            <Pressable onPress={() => setShowAllAmenities(true)} hitSlop={8}>
+              <HsText variant="caption" color={colors.primary} style={{ fontWeight: '700' }}>
+                {`Show all ${stay.amenities.length}`}
+              </HsText>
+            </Pressable>
+          </View>
           <View style={styles.chipWrap}>
-            {stay.amenities.map((a) => (
+            {stay.amenities.slice(0, 6).map((a) => (
               <View key={a} style={styles.amenityChip}>
                 <Ionicons name="checkmark-circle-outline" size={15} color={colors.secondary} />
                 <HsText variant="caption" color={colors.ink}>
@@ -184,6 +247,20 @@ export function StayDetailScreen({ stayId }: { stayId: string }) {
               </View>
             ))}
           </View>
+          {/* Live availability preview */}
+          {(() => {
+            const blockedDates = (data.blockedDatesByStay[stay.id] ?? []).slice().sort();
+            return (
+              <View style={[styles.cancelPolicyBox, { marginTop: 12, backgroundColor: colors.surfaceLow }]}>
+                <Ionicons name="calendar-outline" size={17} color={colors.ink} />
+                <HsText variant="caption" color={colors.muted} style={{ flex: 1 }}>
+                  {blockedDates.length === 0
+                    ? 'All upcoming dates currently available · Free cancellation 48h prior.'
+                    : `Host-blocked dates: ${blockedDates.slice(0, 4).map(formatShortDate).join(', ')}${blockedDates.length > 4 ? ` +${blockedDates.length - 4} more` : ''}`}
+                </HsText>
+              </View>
+            );
+          })()}
 
           <View style={styles.divider} />
 
@@ -309,6 +386,23 @@ export function StayDetailScreen({ stayId }: { stayId: string }) {
               {stay.cancellationPolicy}
             </HsText>
           </View>
+
+          <Pressable
+            onPress={() => setShowReport(true)}
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: 6,
+              marginTop: 16,
+              paddingVertical: 10,
+            }}
+          >
+            <Ionicons name="flag-outline" size={15} color={colors.muted} />
+            <HsText variant="caption" color={colors.muted} style={{ textDecorationLine: 'underline', fontWeight: '700' }}>
+              Report this listing
+            </HsText>
+          </Pressable>
         </View>
       </ScrollView>
 
@@ -326,6 +420,20 @@ export function StayDetailScreen({ stayId }: { stayId: string }) {
             text,
           })
         }
+      />
+
+      <AmenitiesModal
+        visible={showAllAmenities}
+        title={stay.title}
+        amenities={stay.amenities}
+        onClose={() => setShowAllAmenities(false)}
+      />
+
+      <ReportListingModal
+        visible={showReport}
+        stayTitle={stay.title}
+        onSubmit={(reason) => showToast(`Reported: ${reason}. Team notified.`)}
+        onClose={() => setShowReport(false)}
       />
 
       {/* Sticky Bottom Reserve Bar */}

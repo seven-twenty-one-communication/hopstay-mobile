@@ -105,6 +105,7 @@ interface HopstayContextValue {
   signInWithPhone: (phone10: string, displayName?: string) => void;
   continueAsGuest: () => void;
   updateDisplayName: (name: string) => void;
+  updateProfile: (patch: Partial<Pick<UserProfile, 'displayName' | 'email' | 'avatarUrl' | 'bio' | 'homeCity' | 'emergencyContact' | 'notificationPrefs' | 'privacyPrefs'>>) => void;
   verifyMaskedKyc: (last4: string, docType?: KycDocType, maskedRef?: string) => void;
   verifyDrivingLicence: (dlMaskedRef: string, dlClass: DlClass) => void;
   signOut: () => void;
@@ -112,6 +113,7 @@ interface HopstayContextValue {
 
   // Wishlist
   toggleWishlist: (stayId: string) => void;
+  recordViewedStay: (stayId: string) => void;
   isWishlisted: (stayId: string) => boolean;
 
   // Bookings
@@ -437,6 +439,31 @@ export function HopstayProvider({ children }: { children: React.ReactNode }) {
     [persist, showToast]
   );
 
+  const updateProfile = useCallback(
+    (
+      patch: Partial<
+        Pick<
+          UserProfile,
+          | 'displayName'
+          | 'email'
+          | 'avatarUrl'
+          | 'bio'
+          | 'homeCity'
+          | 'emergencyContact'
+          | 'notificationPrefs'
+          | 'privacyPrefs'
+        >
+      >
+    ) => {
+      persist((prev) => ({
+        ...prev,
+        profile: prev.profile ? { ...prev.profile, ...patch } : null,
+      }));
+      showToast('Profile updated');
+    },
+    [persist, showToast]
+  );
+
   const verifyMaskedKyc = useCallback(
     (last4: string, docType: KycDocType = 'AADHAAR', maskedRef?: string) => {
       const clean4 = last4.replace(/\D/g, '').slice(-4) || '0000';
@@ -561,6 +588,18 @@ export function HopstayProvider({ children }: { children: React.ReactNode }) {
   const isWishlisted = useCallback(
     (stayId: string) => data.wishlistIds.includes(stayId),
     [data.wishlistIds]
+  );
+
+  const recordViewedStay = useCallback(
+    (stayId: string) => {
+      persist((prev) => {
+        const current = prev.recentlyViewedIds ?? [];
+        if (current[0] === stayId) return prev;
+        const next = [stayId, ...current.filter((id) => id !== stayId)].slice(0, 8);
+        return { ...prev, recentlyViewedIds: next };
+      });
+    },
+    [persist]
   );
 
   const isStayDateConflict = useCallback(
@@ -1193,11 +1232,13 @@ export function HopstayProvider({ children }: { children: React.ReactNode }) {
     signInWithPhone,
     continueAsGuest,
     updateDisplayName,
+    updateProfile,
     verifyMaskedKyc,
     verifyDrivingLicence,
     signOut,
     deleteAccountAndReset,
     toggleWishlist,
+    recordViewedStay,
     isWishlisted,
     isStayDateConflict,
     createStayBooking,

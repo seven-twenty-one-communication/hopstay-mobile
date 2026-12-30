@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from "react";
 import {
+  Bell,
   Bike,
   Car,
   Compass,
@@ -8,6 +9,7 @@ import {
   Laptop,
   Mountain,
   Search,
+  SlidersHorizontal,
   Sparkles,
   Trees,
   Users,
@@ -19,6 +21,13 @@ import { STAY_CATEGORIES } from "../data/catalog";
 import { useHopstay } from "../context/HopstayContext";
 import { DestinationCard, GuideCard, StayCard, VehicleCard } from "../components/Cards";
 import { SearchFilterSheet } from "../components/Navigation";
+import {
+  countActiveFilters,
+  DEFAULT_EXPLORE_FILTERS,
+  ExploreFiltersModal,
+  ExploreFilterState,
+  NotificationsModal,
+} from "../components/AirbnbModals";
 import { formatPaiseInr, formatShortDate } from "../utils/money";
 
 type BrowseMode = "stays" | "scooties" | "cars";
@@ -52,21 +61,68 @@ export function ExploreScreen() {
   const [mode, setMode] = useState<BrowseMode>("stays");
   const [activeCategory, setActiveCategory] = useState<StayCategory>("ALL");
   const [searchOpen, setSearchOpen] = useState(false);
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [notifOpen, setNotifOpen] = useState(false);
+  const [advFilters, setAdvFilters] = useState<ExploreFilterState>(DEFAULT_EXPLORE_FILTERS);
   const [inlineReply, setInlineReply] = useState<AskMeMessage | null>(null);
 
   const queryLower = searchFilters.query.trim().toLowerCase();
 
+  const availableAmenities = useMemo(() => {
+    const set = new Set<string>();
+    for (const s of allStays) {
+      for (const a of s.amenities) set.add(a);
+    }
+    return Array.from(set);
+  }, [allStays]);
+
   const filteredStays = useMemo(() => {
-    return allStays.filter((stay) => {
+    const list = allStays.filter((stay) => {
       if (activeCategory !== "ALL" && !stay.categories.includes(activeCategory)) return false;
       if (queryLower) {
         const hay = `${stay.title} ${stay.cityName} ${stay.stateName} ${stay.locationLabel} ${stay.propertyType}`.toLowerCase();
         if (!hay.includes(queryLower)) return false;
       }
       if (searchFilters.guests > stay.maxGuests && queryLower) return false;
+      if (advFilters.priceBucket === "UNDER_5K" && stay.basePricePaise >= 500000) return false;
+      if (
+        advFilters.priceBucket === "MID_5K_10K" &&
+        (stay.basePricePaise < 500000 || stay.basePricePaise > 1000000)
+      ) {
+        return false;
+      }
+      if (advFilters.priceBucket === "OVER_10K" && stay.basePricePaise <= 1000000) return false;
+      if (advFilters.minBedrooms > 0 && stay.bedrooms < advFilters.minBedrooms) return false;
+      if (advFilters.withHostRideOnly && !stay.hasHostRide) return false;
+      if (
+        advFilters.amenities.length > 0 &&
+        !advFilters.amenities.every((req) => stay.amenities.includes(req))
+      ) {
+        return false;
+      }
       return true;
     });
-  }, [activeCategory, allStays, queryLower, searchFilters.guests]);
+
+    if (advFilters.sortBy === "PRICE_ASC") {
+      return [...list].sort((a, b) => a.basePricePaise - b.basePricePaise);
+    }
+    if (advFilters.sortBy === "PRICE_DESC") {
+      return [...list].sort((a, b) => b.basePricePaise - a.basePricePaise);
+    }
+    if (advFilters.sortBy === "RATING_DESC") {
+      return [...list].sort((a, b) => b.ratingAvg - a.ratingAvg);
+    }
+    return list;
+  }, [activeCategory, advFilters, allStays, queryLower, searchFilters.guests]);
+
+  const recentlyViewedStays = useMemo(() => {
+    const ids = data.recentlyViewedIds ?? [];
+    return ids
+      .map((id) => allStays.find((s) => s.id === id))
+      .filter((s): s is NonNullable<typeof s> => Boolean(s));
+  }, [allStays, data.recentlyViewedIds]);
+
+  const activeFilterCount = countActiveFilters(advFilters);
 
   const filteredTwoWheelers = useMemo(
     () =>
@@ -124,37 +180,68 @@ export function ExploreScreen() {
             </span>
           </div>
 
-          <button
-            type="button"
-            onClick={() => selectTravellerTab("askme")}
-            data-testid="explore-ask-me-pill"
-            className="inline-flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-full bg-[#00647D] px-4 text-xs font-semibold text-white transition-colors hover:bg-[#007F9D]"
-          >
-            <Sparkles className="h-3.5 w-3.5" />
-            <span>Ask Me</span>
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setNotifOpen(true)}
+              aria-label="Open notifications"
+              className="relative flex h-10 w-10 items-center justify-center rounded-full border border-[#E0BFB9] bg-white text-[#1B1C1A] hover:bg-[#F5F3F0]"
+            >
+              <Bell className="h-4 w-4" />
+              <span className="absolute top-2 right-2 h-2 w-2 rounded-full bg-[#A6331B]" />
+            </button>
+            <button
+              type="button"
+              onClick={() => selectTravellerTab("askme")}
+              data-testid="explore-ask-me-pill"
+              className="inline-flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-full bg-[#00647D] px-4 text-xs font-semibold text-white transition-colors hover:bg-[#007F9D]"
+            >
+              <Sparkles className="h-3.5 w-3.5" />
+              <span>Ask Me</span>
+            </button>
+          </div>
         </div>
       </header>
 
       <main className="mx-auto w-full max-w-[960px] space-y-8 px-4 pt-4">
-        {/* Floating Rounded-Full Search Pill */}
+        {/* Floating Rounded-Full Search Pill + Filters Button */}
         <div>
-          <button
-            type="button"
-            onClick={() => setSearchOpen(true)}
-            data-testid="explore-search-pill"
-            className="flex min-h-[58px] w-full items-center justify-between gap-3 rounded-full border border-[#E0BFB9]/80 bg-white py-2 pr-2 pl-5 text-left shadow-hop-md transition-shadow hover:shadow-lg"
-          >
-            <div className="min-w-0 flex-1">
-              <p className="truncate font-display text-[15px] font-semibold text-[#1B1C1A]">
-                {searchFilters.query || "Where to?"}
-              </p>
-              <p className="truncate text-xs text-[#58413C]">{searchSummary}</p>
-            </div>
-            <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#A6331B] text-white">
-              <Search className="h-5 w-5" />
-            </span>
-          </button>
+          <div className="flex items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => setSearchOpen(true)}
+              data-testid="explore-search-pill"
+              className="flex min-h-[58px] flex-1 items-center justify-between gap-3 rounded-full border border-[#E0BFB9]/80 bg-white py-2 pr-2 pl-5 text-left shadow-hop-md transition-shadow hover:shadow-lg"
+            >
+              <div className="min-w-0 flex-1">
+                <p className="truncate font-display text-[15px] font-semibold text-[#1B1C1A]">
+                  {searchFilters.query || "Where to?"}
+                </p>
+                <p className="truncate text-xs text-[#58413C]">{searchSummary}</p>
+              </div>
+              <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#A6331B] text-white">
+                <Search className="h-5 w-5" />
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setFiltersOpen(true)}
+              aria-label="Open filters and sort"
+              className={`relative flex h-12 w-12 shrink-0 items-center justify-center rounded-full border transition-colors ${
+                activeFilterCount > 0 || advFilters.showTotalWithGst
+                  ? "border-[#1B1C1A] bg-[#1B1C1A] text-white"
+                  : "border-[#E0BFB9] bg-white text-[#1B1C1A] hover:bg-[#F5F3F0]"
+              }`}
+            >
+              <SlidersHorizontal className="h-4 w-4" />
+              {activeFilterCount > 0 ? (
+                <span className="absolute -top-1 -right-1 flex h-5 w-5 items-center justify-center rounded-full bg-[#A6331B] font-mono-tabular text-[10px] font-bold text-white">
+                  {activeFilterCount}
+                </span>
+              ) : null}
+            </button>
+          </div>
 
           {searchFilters.query ? (
             <div className="mt-2 flex items-center justify-between px-2 text-xs text-[#58413C]">
@@ -261,6 +348,7 @@ export function ExploreScreen() {
                     <StayCard
                       key={stay.id}
                       stay={stay}
+                      showTotalWithGst={advFilters.showTotalWithGst}
                       isWishlisted={data.wishlistIds.includes(stay.id)}
                       onToggleWishlist={() => toggleWishlist(stay.id)}
                       onOpen={() =>
@@ -277,6 +365,44 @@ export function ExploreScreen() {
                 </div>
               )}
             </section>
+
+            {/* Recently Viewed Stays Rail (Airbnb-style) */}
+            {recentlyViewedStays.length > 0 ? (
+              <section className="space-y-3">
+                <div className="flex items-baseline justify-between gap-2">
+                  <h2 className="font-display text-xl font-bold text-[#1B1C1A]">
+                    Recently viewed
+                  </h2>
+                  <span className="font-mono-tabular text-xs text-[#58413C]">
+                    {recentlyViewedStays.length} saved in history
+                  </span>
+                </div>
+                <div className="no-scrollbar -mx-4 flex gap-3 overflow-x-auto px-4 pb-1">
+                  {recentlyViewedStays.map((rs) => (
+                    <button
+                      key={rs.id}
+                      type="button"
+                      onClick={() => navigate({ screen: "StayDetail", stayId: rs.id })}
+                      className="w-[210px] shrink-0 overflow-hidden rounded-[16px] border border-[#E0BFB9] bg-white text-left transition-shadow hover:shadow-hop-sm"
+                    >
+                      <img
+                        src={rs.photos[0]}
+                        alt={rs.title}
+                        className="h-[118px] w-full object-cover"
+                      />
+                      <div className="p-2.5">
+                        <p className="truncate font-display text-sm font-bold text-[#1B1C1A]">
+                          {rs.title}
+                        </p>
+                        <p className="truncate text-[11px] text-[#58413C]">
+                          {rs.cityName} · {formatPaiseInr(rs.basePricePaise)}/night
+                        </p>
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              </section>
+            ) : null}
 
             {/* Explore Destinations Vertical Scrim Card Rail */}
             <section className="space-y-3">
@@ -512,6 +638,26 @@ export function ExploreScreen() {
           initialGuests={searchFilters.guests}
           onClose={() => setSearchOpen(false)}
           onApply={(next) => setSearchFilters(next)}
+        />
+      ) : null}
+
+      {filtersOpen ? (
+        <ExploreFiltersModal
+          value={advFilters}
+          availableAmenities={availableAmenities}
+          resultCount={filteredStays.length}
+          onApply={setAdvFilters}
+          onClose={() => setFiltersOpen(false)}
+        />
+      ) : null}
+
+      {notifOpen ? (
+        <NotificationsModal
+          data={data}
+          onOpenMessages={() => navigate({ screen: "Messages" })}
+          onOpenTrips={() => selectTravellerTab("trips")}
+          onOpenProfile={() => selectTravellerTab("profile")}
+          onClose={() => setNotifOpen(false)}
         />
       ) : null}
     </div>

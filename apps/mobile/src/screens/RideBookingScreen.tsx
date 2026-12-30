@@ -23,6 +23,7 @@ import { useHopstay } from '../state/HopstayContext';
 import { DlClass, PaymentMethod, VehicleEnquiryRecord } from '../types/models';
 import { HsText, YellowPlateBadge } from '../components/Primitives';
 import {
+  ChatModal,
   DigiLockerKycModal,
   PaymentModal,
   TaxInvoiceModal,
@@ -39,11 +40,13 @@ export function RideBookingScreen({
 }) {
   const insets = useSafeAreaInsets();
   const {
+    data,
     allVehicles,
     goBack,
     createVehicleBooking,
     verifyMaskedKyc,
     verifyDrivingLicence,
+    sendChatMessage,
     setActiveTab,
     profile,
     openAuthPrompt,
@@ -59,6 +62,7 @@ export function RideBookingScreen({
   const [showKycModal, setShowKycModal] = useState(false);
   const [showPayModal, setShowPayModal] = useState(false);
   const [showInvoice, setShowInvoice] = useState(false);
+  const [showChat, setShowChat] = useState(false);
   const [bookedPass, setBookedPass] = useState<VehicleEnquiryRecord | null>(null);
 
   const visibleVehicles = useMemo(() => {
@@ -224,7 +228,28 @@ export function RideBookingScreen({
           <HsText variant="heading" style={{ flex: 1 }}>
             Book a ride
           </HsText>
-          {stayId ? (
+          {selectedVehicle ? (
+            <Pressable
+              onPress={() => (profile && !profile.isGuest ? setShowChat(true) : openAuthPrompt())}
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 5,
+                borderWidth: 1,
+                borderColor: colors.border,
+                borderRadius: radii.pill,
+                paddingHorizontal: 10,
+                paddingVertical: 6,
+                backgroundColor: colors.surface,
+              }}
+              accessibilityLabel="Message vehicle partner"
+            >
+              <Ionicons name="chatbubble-outline" size={14} color={colors.primary} />
+              <HsText variant="caption" style={{ fontWeight: '700' }}>
+                Message
+              </HsText>
+            </Pressable>
+          ) : stayId ? (
             <HsText variant="caption" color={colors.secondary}>
               Stay-linked
             </HsText>
@@ -527,6 +552,24 @@ export function RideBookingScreen({
           amountPaise={payablePaise}
           onClose={() => setShowPayModal(false)}
           onPaid={handlePaid}
+        />
+      ) : null}
+
+      {selectedVehicle ? (
+        <ChatModal
+          visible={showChat}
+          subjectTitle={selectedVehicle.title}
+          viewerRole="TRAVELLER"
+          messages={data.messages.filter((m) => m.threadId === `ride_${selectedVehicle.id}`)}
+          onSend={(text) =>
+            sendChatMessage({
+              threadId: `ride_${selectedVehicle.id}`,
+              subjectTitle: selectedVehicle.title,
+              sender: 'TRAVELLER',
+              text,
+            })
+          }
+          onClose={() => setShowChat(false)}
         />
       ) : null}
     </View>

@@ -42,6 +42,7 @@ export function TripsScreen() {
     submitReview,
     sendChatMessage,
     selectTravellerTab,
+    navigate,
   } = useHopstay();
 
   const [tab, setTab] = useState<"UPCOMING" | "PAST">("UPCOMING");
@@ -80,19 +81,36 @@ export function TripsScreen() {
 
   const isEmpty = stayTrips.length === 0 && rideTrips.length === 0;
 
+  const threadCount = new Set(data.messages.map((m) => m.threadId)).size;
+
   return (
     <div className="min-h-full bg-[#FBF9F6] pb-24 @min-[600px]:pb-12">
       <header className="sticky top-0 z-30 border-b border-[#EAE2DE] bg-white/95 backdrop-blur-md">
-        <div className="mx-auto flex h-16 w-full max-w-[680px] items-center justify-between px-4">
+        <div className="mx-auto flex h-16 w-full max-w-[680px] items-center justify-between gap-2 px-4">
           <h1 className="font-display text-2xl font-bold text-[#1B1C1A]">Trips</h1>
-          <button
-            type="button"
-            onClick={() => selectTravellerTab("askme")}
-            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-full bg-[#00647D] px-4 text-xs font-semibold text-white hover:bg-[#007F9D]"
-          >
-            <Sparkles className="h-3.5 w-3.5" />
-            Ask Me
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => navigate({ screen: "Messages" })}
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-full border border-[#E0BFB9] bg-white px-3.5 text-xs font-semibold text-[#1B1C1A] hover:bg-[#F5F3F0]"
+            >
+              <MessageSquare className="h-3.5 w-3.5 text-[#A6331B]" />
+              Messages
+              {threadCount > 0 ? (
+                <span className="rounded-full bg-[#A6331B] px-1.5 py-0.5 font-mono-tabular text-[10px] font-bold leading-none text-white">
+                  {threadCount}
+                </span>
+              ) : null}
+            </button>
+            <button
+              type="button"
+              onClick={() => selectTravellerTab("askme")}
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-full bg-[#00647D] px-3.5 text-xs font-semibold text-white hover:bg-[#007F9D]"
+            >
+              <Sparkles className="h-3.5 w-3.5" />
+              Ask Me
+            </button>
+          </div>
         </div>
       </header>
 

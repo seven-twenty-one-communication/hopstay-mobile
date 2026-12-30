@@ -82,6 +82,7 @@ interface HopstayContextValue {
   signOut: () => void;
   deleteAccountAndReset: () => void;
   updateDisplayName: (name: string) => void;
+  updateProfile: (patch: Partial<Pick<UserProfile, "displayName" | "email" | "avatarUrl" | "bio" | "homeCity" | "emergencyContact" | "notificationPrefs" | "privacyPrefs">>) => void;
   requestPartnerRole: (role: "HOST" | "VEHICLE_PROVIDER") => void;
   verifyDigiLockerKyc: (docType: KycDocType, maskedRef: string) => void;
   verifyDrivingLicence: (dlMaskedRef: string, dlClass: DlClass) => void;
@@ -101,6 +102,7 @@ interface HopstayContextValue {
 
   /* Traveller Mutations */
   toggleWishlist: (stayId: string) => boolean;
+  recordViewedStay: (stayId: string) => void;
   isStayDateConflict: (stayId: string, checkIn: string, checkOut: string) => { conflict: boolean; reason: string };
   createStayBooking: (payload: {
     stay: StayItem;
@@ -403,6 +405,37 @@ export function HopstayProvider({ children }: { children: React.ReactNode }) {
     [showToast],
   );
 
+  const updateProfile = useCallback(
+    (
+      patch: Partial<
+        Pick<
+          UserProfile,
+          | "displayName"
+          | "email"
+          | "avatarUrl"
+          | "bio"
+          | "homeCity"
+          | "emergencyContact"
+          | "notificationPrefs"
+          | "privacyPrefs"
+        >
+      >,
+    ) => {
+      setData((prev) => {
+        if (!prev.profile) return prev;
+        return {
+          ...prev,
+          profile: {
+            ...prev.profile,
+            ...patch,
+          },
+        };
+      });
+      showToast("Profile updated", "success");
+    },
+    [showToast],
+  );
+
   const requestPartnerRole = useCallback(
     (role: "HOST" | "VEHICLE_PROVIDER") => {
       setData((prev) => {
@@ -522,6 +555,15 @@ export function HopstayProvider({ children }: { children: React.ReactNode }) {
     },
     [data.profile, showToast],
   );
+
+  const recordViewedStay = useCallback((stayId: string) => {
+    setData((prev) => {
+      const current = prev.recentlyViewedIds ?? [];
+      if (current[0] === stayId) return prev;
+      const next = [stayId, ...current.filter((id) => id !== stayId)].slice(0, 8);
+      return { ...prev, recentlyViewedIds: next };
+    });
+  }, []);
 
   const verifyDigiLockerKyc = useCallback(
     (docType: KycDocType, maskedRef: string) => {
@@ -1196,6 +1238,7 @@ export function HopstayProvider({ children }: { children: React.ReactNode }) {
     signOut,
     deleteAccountAndReset,
     updateDisplayName,
+    updateProfile,
     requestPartnerRole,
     verifyDigiLockerKyc,
     verifyDrivingLicence,
@@ -1211,6 +1254,7 @@ export function HopstayProvider({ children }: { children: React.ReactNode }) {
     closeLightbox,
     showToast,
     toggleWishlist,
+    recordViewedStay,
     isStayDateConflict,
     createStayBooking,
     cancelStayBooking,

@@ -13,11 +13,13 @@ import { AskMeScreen } from "./screens/AskMeScreen";
 import { WishlistScreen } from "./screens/WishlistScreen";
 import { TripsScreen } from "./screens/TripsScreen";
 import { ProfileScreen } from "./screens/ProfileScreen";
+import { MessagesScreen } from "./screens/MessagesScreen";
 import { PartnerModeScreen } from "./screens/partner/PartnerModeScreen";
 
 function AppShell() {
   const [deviceMode, setDeviceMode] = useState<DevicePreviewMode>("ios");
   const {
+    data,
     hasEnteredApp,
     showAuthModal,
     partnerMode,
@@ -31,6 +33,8 @@ function AppShell() {
     selectTravellerTab,
     closeLightbox,
   } = useHopstay();
+
+  const messageCount = new Set(data.messages.map((m) => m.threadId)).size;
 
   const useDarkStatusBar =
     hasEnteredApp &&
@@ -87,6 +91,9 @@ function AppShell() {
           />
         );
         break;
+      case "Messages":
+        content = <MessagesScreen />;
+        break;
       default:
         content = <ExploreScreen />;
     }
@@ -100,6 +107,9 @@ function AppShell() {
         break;
       case "trips":
         content = <TripsScreen />;
+        break;
+      case "messages":
+        content = <MessagesScreen asTab />;
         break;
       case "profile":
         content = <ProfileScreen />;
@@ -120,7 +130,11 @@ function AppShell() {
     >
       <div className="min-h-full w-full bg-[#FBF9F6] text-[#1B1C1A]">
         {showTravellerNav ? (
-          <TravellerNav activeTab={travellerTab} onSelect={selectTravellerTab} />
+          <TravellerNav
+            activeTab={travellerTab}
+            onSelect={selectTravellerTab}
+            messageCount={messageCount}
+          />
         ) : null}
 
         <div className={showTravellerNav ? "@min-[600px]:pl-[84px]" : ""}>{content}</div>
